@@ -12,6 +12,24 @@ updates:
       nuget:
         patterns:
           - "*"
+    # Packages whose major version follows .NET's stay on the project's .NET
+    # major: patch and minor updates only. Moving to a new .NET major is its own
+    # ticket, which bumps these and lifts this block (acs-context rulings.md,
+    # ruling 1: LTS only; next look when .NET 12 ships, Nov 2027). #22,
+    # roll-out of claude-hosts#116.
+    ignore:
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "System.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Serilog.AspNetCore"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Serilog.Extensions.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Serilog.Settings.Configuration"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
