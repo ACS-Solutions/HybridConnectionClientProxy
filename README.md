@@ -79,11 +79,11 @@ Each proxy is an entry in `AppSettings:Proxies`:
 As environment variables (`__` separates the levels, the number is the proxy's index):
 
 ```sh
-AppSettings__Proxies__0__Name=lonsql07dev-sql
-AppSettings__Proxies__0__HybridConnectionString='Endpoint=sb://clientportal.servicebus.windows.net/;SharedAccessKeyName=cody;SharedAccessKey=...;EntityPath=lonsql07dev-sql'
+AppSettings__Proxies__0__Name=sql-dev
+AppSettings__Proxies__0__HybridConnectionString='Endpoint=sb://my-relay-namespace.servicebus.windows.net/;SharedAccessKeyName=my-rule;SharedAccessKey=...;EntityPath=sql-dev'
 AppSettings__Proxies__0__ListenPort=14331
-AppSettings__Proxies__1__Name=loniridium02
-AppSettings__Proxies__1__HybridConnectionString='Endpoint=sb://clientportal.servicebus.windows.net/;SharedAccessKeyName=cody;SharedAccessKey=...;EntityPath=loniridium02'
+AppSettings__Proxies__1__Name=app-live
+AppSettings__Proxies__1__HybridConnectionString='Endpoint=sb://my-relay-namespace.servicebus.windows.net/;SharedAccessKeyName=my-rule;SharedAccessKey=...;EntityPath=app-live'
 AppSettings__Proxies__1__ListenPort=14332
 ```
 
@@ -175,8 +175,8 @@ Store each connection string as a credential (it is read from stdin, so it does 
 
 ```sh
 mkdir -p ~/.config/credstore.encrypted
-systemd-ask-password -n "lonsql07dev-sql connection string:" \
-	| systemd-creds encrypt --user --name=hccp.lonsql07dev-sql - ~/.config/credstore.encrypted/hccp.lonsql07dev-sql
+systemd-ask-password -n "sql-dev connection string:" \
+	| systemd-creds encrypt --user --name=hccp.sql-dev - ~/.config/credstore.encrypted/hccp.sql-dev
 ```
 
 `~/.config/systemd/user/hybridconnectionclientproxy.service`:
@@ -192,19 +192,19 @@ WorkingDirectory=%h/.local/lib/hybridconnectionclientproxy
 
 # Decrypted into $CREDENTIALS_DIRECTORY, visible only to this service.
 # Imports every hccp.* credential from ~/.config/credstore.encrypted; alternatively name each one with
-# LoadCredentialEncrypted=hccp.lonsql07dev-sql:/path/to/file.cred
+# LoadCredentialEncrypted=hccp.sql-dev:/path/to/file.cred
 ImportCredential=hccp.*
 
-Environment=AppSettings__Proxies__0__Name=lonsql07dev-sql
+Environment=AppSettings__Proxies__0__Name=sql-dev
 Environment=AppSettings__Proxies__0__ListenPort=14331
-Environment=AppSettings__Proxies__1__Name=loniridium02
+Environment=AppSettings__Proxies__1__Name=app-live
 Environment=AppSettings__Proxies__1__ListenPort=14332
 
 # Build the connection-string variables from the credentials, then exec so the proxy receives SIGTERM directly.
 # $$ stops systemd expanding the variables itself.
 ExecStart=/bin/sh -c '\
-	AppSettings__Proxies__0__HybridConnectionString="$$(cat "$$CREDENTIALS_DIRECTORY/hccp.lonsql07dev-sql")" \
-	AppSettings__Proxies__1__HybridConnectionString="$$(cat "$$CREDENTIALS_DIRECTORY/hccp.loniridium02")" \
+	AppSettings__Proxies__0__HybridConnectionString="$$(cat "$$CREDENTIALS_DIRECTORY/hccp.sql-dev")" \
+	AppSettings__Proxies__1__HybridConnectionString="$$(cat "$$CREDENTIALS_DIRECTORY/hccp.app-live")" \
 	exec ./HybridConnectionClientProxy'
 
 Restart=on-failure
@@ -232,10 +232,10 @@ can be on the namespace (covering all its hybrid connections) or on each hybrid 
 
 ```sh
 az relay namespace authorization-rule create \
-	--resource-group <rg> --namespace-name clientportal --name cody --rights Send
+	--resource-group <rg> --namespace-name my-relay-namespace --name my-rule --rights Send
 
 az relay namespace authorization-rule keys list \
-	--resource-group <rg> --namespace-name clientportal --name cody \
+	--resource-group <rg> --namespace-name my-relay-namespace --name my-rule \
 	--query primaryConnectionString -o tsv
 ```
 
@@ -245,7 +245,7 @@ appended. To revoke a machine, delete its rule (or regenerate its keys).
 ### Entra ID sign-in instead of a key
 
 A proxy whose `HybridConnectionString` has no shared access key
-(`Endpoint=sb://clientportal.servicebus.windows.net/;EntityPath=lonsql07dev-sql`) signs in with Microsoft Entra ID,
+(`Endpoint=sb://my-relay-namespace.servicebus.windows.net/;EntityPath=sql-dev`) signs in with Microsoft Entra ID,
 so no key is stored anywhere. The identity needs the **Azure Relay Sender** role on the hybrid connection (or its
 namespace). Shared-key proxies keep working, and the two can be mixed. How to sign in is set once, in
 `AppSettings:EntraId`, for every key-less proxy:
@@ -261,7 +261,7 @@ AppSettings__EntraId__Method=WorkloadIdentity
 AppSettings__EntraId__TenantId=<tenant id>
 AppSettings__EntraId__ClientId=<identity's client id>
 AppSettings__EntraId__TokenFile=/run/user/1000/hccp/token
-AppSettings__Proxies__0__HybridConnectionString='Endpoint=sb://clientportal.servicebus.windows.net/;EntityPath=lonsql07dev-sql'
+AppSettings__Proxies__0__HybridConnectionString='Endpoint=sb://my-relay-namespace.servicebus.windows.net/;EntityPath=sql-dev'
 AppSettings__Proxies__0__ListenPort=14331
 ```
 

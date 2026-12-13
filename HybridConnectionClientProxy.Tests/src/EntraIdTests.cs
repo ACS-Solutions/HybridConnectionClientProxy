@@ -19,7 +19,7 @@ namespace HybridConnectionClientProxy.Tests;
 /// </summary>
 public class EntraIdTests
 {
-	private const string KeylessConnectionString = "Endpoint=sb://ns.servicebus.windows.net/;EntityPath=lonsql07dev-sql";
+	private const string KeylessConnectionString = "Endpoint=sb://ns.servicebus.windows.net/;EntityPath=sql-dev";
 	private const string Key = "c2VjcmV0LWtleS12YWx1ZQ==";
 
 	// -------------------------------------------------------------------------
@@ -43,7 +43,7 @@ public class EntraIdTests
 		var provider = Assert.IsType<HybridConnectionClientProvider>(
 			factory.Create( new Proxy { HybridConnectionString = KeylessConnectionString }, "#0" ) );
 
-		Assert.Equal( new Uri( "sb://ns.servicebus.windows.net/lonsql07dev-sql" ), provider.Address );
+		Assert.Equal( new Uri( "sb://ns.servicebus.windows.net/sql-dev" ), provider.Address );
 	}
 
 	[Fact]
@@ -55,7 +55,7 @@ public class EntraIdTests
 			_ => { created++; return new FakeCredential(); } );
 
 		factory.Create( new Proxy { HybridConnectionString = KeylessConnectionString }, "#0" );
-		factory.Create( new Proxy { HybridConnectionString = "Endpoint=sb://ns.servicebus.windows.net/;EntityPath=loniridium02" }, "#1" );
+		factory.Create( new Proxy { HybridConnectionString = "Endpoint=sb://ns.servicebus.windows.net/;EntityPath=app-live" }, "#1" );
 
 		Assert.Equal( 1, created );
 	}
@@ -68,12 +68,12 @@ public class EntraIdTests
 			_ => throw new InvalidOperationException( "No credential should be made for a shared access key." ) );
 
 		factory.Create(
-			new Proxy { HybridConnectionString = "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessKeyName=cody;SharedAccessKey=" + Key + ";EntityPath=e" },
+			new Proxy { HybridConnectionString = "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessKeyName=my-rule;SharedAccessKey=" + Key + ";EntityPath=e" },
 			"#0" );
 	}
 
 	[Theory]
-	[InlineData( "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessKeyName=cody;EntityPath=e", "SharedAccessKey" )]
+	[InlineData( "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessKeyName=my-rule;EntityPath=e", "SharedAccessKey" )]
 	[InlineData( "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessKey=" + Key + ";EntityPath=e", "SharedAccessKeyName" )]
 	[InlineData( "Endpoint=sb://ns.servicebus.windows.net/", "EntityPath" )]
 	public void Create_IncompleteString_IsStillAnErrorWithEntraId( string connectionString, string expectedInMessage )
@@ -173,7 +173,7 @@ public class EntraIdTests
 		var credential = new FakeCredential();
 		var relayProvider = new EntraTokenProvider( credential ).ToRelayTokenProvider();
 
-		var token = await relayProvider.GetTokenAsync( "sb://ns.servicebus.windows.net/lonsql07dev-sql", TimeSpan.FromHours( 1 ) );
+		var token = await relayProvider.GetTokenAsync( "sb://ns.servicebus.windows.net/sql-dev", TimeSpan.FromHours( 1 ) );
 
 		Assert.Equal( credential.LastToken, token.TokenString );
 	}

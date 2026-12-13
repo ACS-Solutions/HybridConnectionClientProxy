@@ -9,7 +9,7 @@ public class SecretRedactorTests
 	private const string Key = "c2VjcmV0LWtleS10aGF0LW11c3Qtbm90LWJlLWxvZ2dlZA==";
 
 	private const string ConnectionString =
-		"Endpoint=sb://clientportal.servicebus.windows.net/;SharedAccessKeyName=cody;SharedAccessKey=" + Key + ";EntityPath=lonsql07dev-sql";
+		"Endpoint=sb://my-relay-namespace.servicebus.windows.net/;SharedAccessKeyName=my-rule;SharedAccessKey=" + Key + ";EntityPath=sql-dev";
 
 	[Fact]
 	public void RedactSetting_ConnectionString_HidesKeyButKeepsIdentifiers()
@@ -18,7 +18,7 @@ public class SecretRedactorTests
 
 		Assert.DoesNotContain( Key, redacted );
 		Assert.Equal(
-			"Endpoint=sb://clientportal.servicebus.windows.net/;SharedAccessKeyName=cody;SharedAccessKey=***;EntityPath=lonsql07dev-sql",
+			"Endpoint=sb://my-relay-namespace.servicebus.windows.net/;SharedAccessKeyName=my-rule;SharedAccessKey=***;EntityPath=sql-dev",
 			redacted
 		);
 	}
@@ -42,7 +42,7 @@ public class SecretRedactorTests
 	[Fact]
 	public void RedactSetting_SharedAccessSignature_IsRedacted()
 	{
-		var value = "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessSignature=SharedAccessSignature sr=x&sig=abcdef&se=1&skn=cody;EntityPath=e";
+		var value = "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessSignature=SharedAccessSignature sr=x&sig=abcdef&se=1&skn=my-rule;EntityPath=e";
 		var redacted = SecretRedactor.RedactSetting( "AppSettings:Proxies:0:HybridConnectionString", value );
 
 		Assert.DoesNotContain( "abcdef", redacted );
@@ -63,7 +63,7 @@ public class SecretRedactorTests
 
 	[Theory]
 	[InlineData( "AppSettings:Proxies:0:ListenPort", "14331" )]
-	[InlineData( "AppSettings:Proxies:0:Name", "lonsql07dev-sql" )]
+	[InlineData( "AppSettings:Proxies:0:Name", "sql-dev" )]
 	[InlineData( "Serilog:MinimumLevel", "Debug" )]
 	public void RedactSetting_OrdinarySettings_AreUnchanged( string key, string value )
 	{
@@ -104,7 +104,7 @@ public class SecretRedactorTests
 		var configuration = new ConfigurationBuilder()
 			.AddInMemoryCollection( new Dictionary<string, string?>
 			{
-				[ "AppSettings:Proxies:0:Name" ] = "lonsql07dev-sql",
+				[ "AppSettings:Proxies:0:Name" ] = "sql-dev",
 				[ "AppSettings:Proxies:0:HybridConnectionString" ] = ConnectionString,
 				[ "AppSettings:Proxies:0:ListenPort" ] = "14331",
 				[ "Serilog:MinimumLevel" ] = "Debug",
@@ -121,7 +121,7 @@ public class SecretRedactorTests
 		Assert.DoesNotContain( "hunter2", text );
 		Assert.DoesNotContain( "ghp_unrelated", text );
 		Assert.Contains( "AppSettings:Proxies:0:ListenPort=14331", text );
-		Assert.Contains( "SharedAccessKeyName=cody", text );
+		Assert.Contains( "SharedAccessKeyName=my-rule", text );
 		Assert.Contains( "Serilog:MinimumLevel=Debug", text );
 	}
 }

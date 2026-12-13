@@ -63,12 +63,12 @@ public class ProxyHostTests
 	}
 
 	[Theory]
-	[InlineData( "SharedAccessKeyName=cody;SharedAccessKey=" + Key + ";EntityPath=e", "Endpoint" )]
-	[InlineData( "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessKeyName=cody;SharedAccessKey=" + Key, "EntityPath" )]
-	[InlineData( "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessKeyName=cody;EntityPath=e", "SharedAccessKey" )]
+	[InlineData( "SharedAccessKeyName=my-rule;SharedAccessKey=" + Key + ";EntityPath=e", "Endpoint" )]
+	[InlineData( "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessKeyName=my-rule;SharedAccessKey=" + Key, "EntityPath" )]
+	[InlineData( "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessKeyName=my-rule;EntityPath=e", "SharedAccessKey" )]
 	[InlineData( "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessKey=" + Key + ";EntityPath=e", "SharedAccessKeyName" )]
 	[InlineData( "this is not a connection string " + Key, null )]
-	[InlineData( "Endpoint=not a uri;SharedAccessKeyName=cody;SharedAccessKey=" + Key + ";EntityPath=e", null )]
+	[InlineData( "Endpoint=not a uri;SharedAccessKeyName=my-rule;SharedAccessKey=" + Key + ";EntityPath=e", null )]
 	public void Start_InvalidConnectionString_IsConfigurationErrorWithoutTheKey( string connectionString, string? expectedInMessage )
 	{
 		var ex = Assert.Throws<ConfigurationException>( () =>
@@ -90,7 +90,7 @@ public class ProxyHostTests
 			Settings( new Proxy
 			{
 				Name = "db",
-				HybridConnectionString = "Endpoint=sb://example.invalid/;SharedAccessKeyName=cody;SharedAccessKey=" + Key + ";EntityPath=e",
+				HybridConnectionString = "Endpoint=sb://example.invalid/;SharedAccessKeyName=my-rule;SharedAccessKey=" + Key + ";EntityPath=e",
 				ListenPort = port,
 			} ),
 			HybridConnectionProviderFactory.SharedAccessKeyOnly.Create
