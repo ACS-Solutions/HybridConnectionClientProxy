@@ -14,11 +14,11 @@ public class AppConfigurationTests
 		var configuration = new ConfigurationBuilder()
 			.AddInMemoryCollection( new Dictionary<string, string?>
 			{
-				[ "AppSettings:Proxies:0:Name" ] = "lonsql07dev-sql",
-				[ "AppSettings:Proxies:0:HybridConnectionString" ] = "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessKeyName=cody;SharedAccessKey=k;EntityPath=lonsql07dev-sql",
+				[ "AppSettings:Proxies:0:Name" ] = "sql-dev",
+				[ "AppSettings:Proxies:0:HybridConnectionString" ] = "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessKeyName=my-rule;SharedAccessKey=k;EntityPath=sql-dev",
 				[ "AppSettings:Proxies:0:ListenPort" ] = "14331",
-				[ "AppSettings:Proxies:1:Name" ] = "loniridium02",
-				[ "AppSettings:Proxies:1:HybridConnectionString" ] = "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessKeyName=cody;SharedAccessKey=k;EntityPath=loniridium02",
+				[ "AppSettings:Proxies:1:Name" ] = "app-live",
+				[ "AppSettings:Proxies:1:HybridConnectionString" ] = "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessKeyName=my-rule;SharedAccessKey=k;EntityPath=app-live",
 				[ "AppSettings:Proxies:1:ListenPort" ] = "14332",
 			} )
 			.Build();
@@ -26,7 +26,7 @@ public class AppConfigurationTests
 		var settings = AppConfiguration.BindAppSettings( configuration );
 
 		Assert.Equal( 2, settings.Proxies.Length );
-		Assert.Equal( "lonsql07dev-sql", settings.Proxies[0].Name );
+		Assert.Equal( "sql-dev", settings.Proxies[0].Name );
 		Assert.Equal( 14331, settings.Proxies[0].ListenPort );
 		Assert.Equal( 14332, settings.Proxies[1].ListenPort );
 	}
