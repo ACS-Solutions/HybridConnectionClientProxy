@@ -31,8 +31,13 @@ concurrency:
 jobs:
   test:
     uses: ./.github/workflows/dotnet.yml
+    permissions:
+      contents: read
+      id-token: write  # dotnet.yml's azure/login; a tag's token isn't accepted, so the relay tests skip on tags
     secrets:
-      APPSETTINGS: ${{ secrets.APPSETTINGS }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      HCCP_TEST_CONNECTION_STRING: ${{ secrets.HCCP_TEST_CONNECTION_STRING }}
 
   package:
     needs: test
