@@ -9,8 +9,15 @@ on:
   pull_request:
     branches: [ "master" ]
   # Called by release.yml so a release is only built from a commit that passes the same build and tests
-  # The caller must grant id-token: write (see release.yml)
+  # The caller must grant id-token: write and pass these secrets (see release.yml)
   workflow_call:
+    secrets:
+      AZURE_CLIENT_ID:
+        required: false
+      AZURE_TENANT_ID:
+        required: false
+      HCCP_TEST_CONNECTION_STRING:
+        required: false
 
 permissions:
   contents: read
@@ -29,22 +36,26 @@ jobs:
       uses: actions/setup-dotnet@v6
       with:
         dotnet-version: 10.0.x
-    # The Azure integration tests sign in to the relay as managed identity id-hccp-ci (Azure Relay Sender on
-    # clientportal/smtp4dev only), through its federated credential for this repository's master branch (#15).
+    # The Azure integration tests sign in to the relay as a managed identity that holds Azure Relay Sender on the
+    # test hybrid connection only, through its federated credential for this repository's master branch (#15).
     # No relay key is stored anywhere. Only master runs sign in: Entra accepts no other ref's token, so for a pull
-    # request, another branch or a tag the tests skip. The ids below are not secrets.
+    # request, another branch or a tag the tests skip. The identity's ids and the key-less test connection string
+    # aren't credentials; they're repository secrets so that this public repository's files and logs don't name
+    # the installation (#26).
     - name: Sign in to Azure (master only)
       if: github.ref == 'refs/heads/master'
       uses: azure/login@v3
       with:
-        client-id: 3be288bd-8dfe-484c-9fab-2ae0bd7dec1e
-        tenant-id: 317d17b3-e606-4ca4-924c-34fb9ad01b95
+        client-id: ${{ secrets.AZURE_CLIENT_ID }}
+        tenant-id: ${{ secrets.AZURE_TENANT_ID }}
         allow-no-subscriptions: true
     - name: Configure the relay tests (master only)
       if: github.ref == 'refs/heads/master'
+      env:
+        CONNECTION_STRING: ${{ secrets.HCCP_TEST_CONNECTION_STRING }}
       run: |
         {
-          echo "HCCP_TEST_AppSettings__Proxies__0__HybridConnectionString=Endpoint=sb://clientportal.servicebus.windows.net/;EntityPath=smtp4dev"
+          echo "HCCP_TEST_AppSettings__Proxies__0__HybridConnectionString=$CONNECTION_STRING"
           echo "HCCP_TEST_AppSettings__EntraId__Method=AzureCli"
         } >> "$GITHUB_ENV"
     - name: Restore dependencies
