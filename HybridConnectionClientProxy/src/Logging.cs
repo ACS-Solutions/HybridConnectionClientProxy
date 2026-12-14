@@ -74,10 +74,17 @@ internal static class Logging
 		).CreateLogger();
 	}
 
+	/// <summary>
+	/// The Windows Event Log source a Windows service logs to. <c>install</c> registers it (that needs an
+	/// administrator); <c>uninstall</c> removes it.
+	/// </summary>
+	public const string EventLogSource = AppInfo.Name;
+
 	/// <exception cref="ConfigurationException">The Serilog section is invalid.</exception>
 	public static Logger CreateLogger( IConfiguration configuration )
 	{
 		var logger = new LoggerConfiguration().Enrich.With<SyslogPriorityEnricher>();
+		AddEventLogWhenWindowsService( logger );
 
 		if( !configuration.GetSection( "Serilog" ).Exists() )
 			return logger.WriteTo.Console().CreateLogger();
@@ -98,6 +105,21 @@ internal static class Logging
 		{
 			throw new ConfigurationException( $"Invalid Serilog configuration: {SecretRedactor.Describe( ex )}" );
 		}
+	}
+
+	/// <summary>
+	/// A Windows service has no console, so starts, stops, warnings and errors also go to the Windows Event Log
+	/// (Application log), where an administrator expects them. Debug detail stays in the file log.
+	/// </summary>
+	private static void AddEventLogWhenWindowsService( LoggerConfiguration logger )
+	{
+		if( OperatingSystem.IsWindows() && ServiceHosting.IsWindowsService )
+			logger.WriteTo.EventLog(
+				source: EventLogSource,
+				logName: "Application",
+				manageEventSource: false,
+				restrictedToMinimumLevel: LogEventLevel.Information
+			);
 	}
 }
 
