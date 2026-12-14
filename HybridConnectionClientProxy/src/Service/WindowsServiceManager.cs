@@ -66,12 +66,12 @@ internal sealed class WindowsServiceManager( string[] originalArguments ) : ISer
 			AddAccountRight( sidBytes, "SeServiceLogonRight" );
 		}
 
-		RegisterEventSource();
-		GrantConfigurationAccess( plan.ConfigDirectory, sid, account.StartName );
-
 		Console.WriteLine( $"{( existing is null ? "Created" : "Updated" )} service {request.Name}, running as {account.StartName}." );
 		Console.WriteLine( $"  Program: {plan.ProgramPath}" );
 		Console.WriteLine( $"  Configuration: {plan.ConfigDirectory}" );
+
+		RegisterEventSource();
+		GrantConfigurationAccess( plan.ConfigDirectory, sid, account.StartName );
 
 		Start( service );
 		var status = WaitForState( service, ServiceRunning );

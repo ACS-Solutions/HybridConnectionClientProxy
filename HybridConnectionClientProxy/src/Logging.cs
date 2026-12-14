@@ -118,6 +118,8 @@ internal static class Logging
 				source: EventLogSource,
 				logName: "Application",
 				manageEventSource: false,
+				// :lj renders values without the quotes Serilog's default adds to strings
+				outputTemplate: "{Message:lj}{NewLine}{Exception}",
 				restrictedToMinimumLevel: LogEventLevel.Information
 			);
 	}
