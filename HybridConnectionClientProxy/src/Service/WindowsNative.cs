@@ -208,14 +208,15 @@ internal static class WindowsNative
 
 		var error = Marshal.GetLastWin32Error();
 		service.Dispose();
-		return error == ErrorServiceDoesNotExist ? null : throw new Win32Exception( error, $"Couldn't open service {name}." );
+		return error == ErrorServiceDoesNotExist ? null : throw Failure( error, $"open service {name}" );
 	}
 
+	/// <param name="password">Only for a named user: a virtual or managed service account must be given <c>null</c>.</param>
 	public static ServiceHandle CreateService( ServiceHandle manager, string name, string displayName, string binaryPath, string startName, string? password )
 		=> Check(
 			CreateServiceNative(
 				manager, name, displayName, ServiceAllAccess, ServiceWin32OwnProcess, ServiceAutoStart, ServiceErrorNormal,
-				binaryPath, null, IntPtr.Zero, null, startName, password ?? "" ),
+				binaryPath, null, IntPtr.Zero, null, startName, password ),
 			$"create service {name}"
 		);
 
@@ -223,7 +224,7 @@ internal static class WindowsNative
 		=> Check(
 			ChangeServiceConfigNative(
 				service, ServiceWin32OwnProcess, ServiceAutoStart, ServiceErrorNormal, binaryPath, null, IntPtr.Zero, null,
-				startName, password ?? "", displayName ),
+				startName, password, displayName ),
 			"change the service's configuration"
 		);
 
@@ -280,7 +281,7 @@ internal static class WindowsNative
 	public static void Start( ServiceHandle service )
 	{
 		if( !StartServiceNative( service, 0, IntPtr.Zero ) && Marshal.GetLastWin32Error() != ErrorServiceAlreadyRunning )
-			throw new Win32Exception( Marshal.GetLastWin32Error(), "Couldn't start the service." );
+			throw Failure( Marshal.GetLastWin32Error(), "start the service" );
 	}
 
 	/// <summary>
@@ -292,7 +293,7 @@ internal static class WindowsNative
 			return true;
 
 		var error = Marshal.GetLastWin32Error();
-		return error == ErrorServiceNotActive ? false : throw new Win32Exception( error, "Couldn't stop the service." );
+		return error == ErrorServiceNotActive ? false : throw Failure( error, "stop the service" );
 	}
 
 	public static void DeleteService( ServiceHandle service )
@@ -336,7 +337,7 @@ internal static class WindowsNative
 		var attributes = new LsaObjectAttributes { Length = Marshal.SizeOf<LsaObjectAttributes>() };
 		var status = LsaOpenPolicy( IntPtr.Zero, ref attributes, PolicyCreateAccount | PolicyLookupNames, out var policy );
 		if( status != 0 )
-			throw new Win32Exception( (int) LsaNtStatusToWinError( status ), "Couldn't open the local security policy." );
+			throw Failure( (int) LsaNtStatusToWinError( status ), "open the local security policy" );
 
 		var buffer = Marshal.StringToHGlobalUni( right );
 		try
@@ -347,7 +348,7 @@ internal static class WindowsNative
 			};
 			status = LsaAddAccountRights( policy, sid, rights, 1 );
 			if( status != 0 )
-				throw new Win32Exception( (int) LsaNtStatusToWinError( status ), $"Couldn't grant {right}." );
+				throw Failure( (int) LsaNtStatusToWinError( status ), $"grant {right}" );
 		}
 		finally
 		{
@@ -377,12 +378,18 @@ internal static class WindowsNative
 
 		var error = Marshal.GetLastWin32Error();
 		handle.Dispose();
-		throw new Win32Exception( error, $"Couldn't {what}." );
+		throw Failure( error, what );
 	}
 
 	private static void Check( bool succeeded, string what )
 	{
 		if( !succeeded )
-			throw new Win32Exception( Marshal.GetLastWin32Error(), $"Couldn't {what}." );
+			throw Failure( Marshal.GetLastWin32Error(), what );
 	}
+
+	/// <summary>
+	/// A Win32 error with Windows' own explanation and the code, e.g. "Couldn't create service X: Access is denied (5)."
+	/// </summary>
+	internal static Win32Exception Failure( int error, string what )
+		=> new( error, $"Couldn't {what}: {new Win32Exception( error ).Message} ({error})." );
 }
