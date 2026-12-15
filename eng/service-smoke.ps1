@@ -118,11 +118,12 @@ Step 'A failure before the configuration is read reaches the Event Log'
 $good = Get-Content -Raw $settings
 $brokenLogging = '{ "Serilog": { "WriteTo": [ {}, {}, { "Args": { "path": "C:\\hccp-smoke\\x-.log" } } ] }, ' + $good.TrimStart().Substring( 1 )
 Set-Content -Encoding utf8 $settings $brokenLogging
+# The Event Log records whole seconds: take the time before stopping, and pick the entry out by its text
+$since = ( Get-Date ).AddSeconds( -1 )
 Stop-Service $name
-$since = Get-Date
 try { Start-Service $name -ErrorAction Stop; Fail 'started with an invalid Serilog section' } catch { Write-Host "start failed, as it should: $($_.Exception.Message)" }
 Start-Sleep -Seconds 2
-$early = @( Get-EventLog -LogName Application -Source HybridConnectionClientProxy -After $since -ErrorAction SilentlyContinue | Where-Object Message -match 'Serilog' )
+$early = @( Get-EventLog -LogName Application -Source HybridConnectionClientProxy -After $since -ErrorAction SilentlyContinue | Where-Object Message -match 'Invalid Serilog configuration' )
 $early | Format-List TimeGenerated, EntryType, Message
 if( $early.Count -eq 0 ) { Fail 'no Event Log entry for a failure before the configuration was read' }
 
