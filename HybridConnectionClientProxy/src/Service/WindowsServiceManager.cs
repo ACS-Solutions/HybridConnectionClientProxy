@@ -73,7 +73,20 @@ internal sealed class WindowsServiceManager( string[] originalArguments ) : ISer
 		RegisterEventSource();
 		GrantConfigurationAccess( plan.ConfigDirectory, sid, account.StartName );
 
-		Start( service );
+		try
+		{
+			Start( service );
+		}
+		catch( Win32Exception ex ) when( ex.NativeErrorCode == ErrorServiceRequestTimeout )
+		{
+			// The process ended, or hung, before it could report to the service-control manager
+			throw new ServiceCommandException(
+				ExitCodes.UnexpectedError,
+				$"Service {request.Name} is installed but didn't start: it stopped before it could report to Windows. " +
+				$"See the Application event log (source {Logging.EventLogSource}), or run the service's command in an " +
+				$"elevated console to see why: {binaryPath}"
+			);
+		}
 		var status = WaitForState( service, ServiceRunning );
 		if( status.CurrentState == ServiceRunning )
 		{

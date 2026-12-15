@@ -108,9 +108,12 @@ internal sealed record ServicePlan( string FileName, IReadOnlyList<string> Prefi
 	internal static void CheckConfiguration( OverlayLocation overlay )
 	{
 		var configuration = AppConfiguration.Build( [], overlay, fileSourcesOnly: true );
-		var settings = AppConfiguration.BindAppSettings( configuration );
 		try
 		{
+			// The logging configuration too: the service reads it first, and can't start without it
+			using( Logging.CreateLogger( configuration, forService: false ) ) { }
+
+			var settings = AppConfiguration.BindAppSettings( configuration );
 			ProxyHost.Validate( settings, new HybridConnectionProviderFactory( settings.EntraId ).Create );
 		}
 		catch( ConfigurationException ex )

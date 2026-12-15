@@ -64,6 +64,12 @@ sleep 20
 [[ "$(restarts)" == "$count" ]] || fail "restarted a configuration error ($count -> $(restarts))"
 [[ "$(systemctl --user show "$name" --property=ExecMainStatus --value)" == 2 ]] || fail "exit status wasn't 2"
 
+step "install refuses an invalid Serilog section"
+echo '{ "Serilog": { "WriteTo": [ {}, {}, { "Args": { "path": "/tmp/x-.log" } } ] }, "AppSettings": { "Proxies": [ { "ListenPort": 1, "HybridConnectionString": "Endpoint=sb://example.invalid/;SharedAccessKeyName=r;SharedAccessKey=ZHVtbXk=;EntityPath=e" } ] } }' > "$settings"
+if "$bin" install --name "$name" --config "$work/config"; then fail "install accepted an invalid Serilog section"; else code=$?; fi
+[[ "$code" == 2 ]] || fail "install with an invalid Serilog section exited $code, not 2"
+echo '{ "AppSettings": { "Proxies": [] } }' > "$settings"
+
 step "install refuses a configuration that can't start"
 if "$bin" install --name "$name" --config "$work/config"; then fail "install accepted an empty configuration"; else code=$?; fi
 [[ "$code" == 2 ]] || fail "install with a broken configuration exited $code, not 2"
