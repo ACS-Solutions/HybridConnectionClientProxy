@@ -51,6 +51,7 @@ internal static class WindowsNative
 	public const int ErrorServiceAlreadyRunning = 1056;
 	public const int ErrorServiceSpecificError = 1066;
 	public const int ErrorCancelled = 1223;
+	public const int ErrorServiceRequestTimeout = 1053;
 
 	[StructLayout( LayoutKind.Sequential )]
 	public struct ServiceStatusProcess

@@ -77,7 +77,22 @@ $events = @( Get-EventLog -LogName Application -Source HybridConnectionClientPro
 $events | Select-Object -First 5 | Format-List TimeGenerated, EntryType, Message
 if( -not ( $events | Where-Object Message -match 'listening on' ) ) { Fail 'no start events in the Application log' }
 
+# An invalid Serilog section fails before the configuration is read: it must still reach the Event Log
+Step 'A failure before the configuration is read reaches the Event Log'
+$good = Get-Content -Raw $settings
+$brokenLogging = '{ "Serilog": { "WriteTo": [ {}, {}, { "Args": { "path": "C:\\hccp-smoke\\x-.log" } } ] }, ' + $good.TrimStart().Substring( 1 )
+Set-Content -Encoding utf8 $settings $brokenLogging
+Stop-Service $name
+$since = Get-Date
+try { Start-Service $name -ErrorAction Stop; Fail 'started with an invalid Serilog section' } catch { Write-Host "start failed, as it should: $($_.Exception.Message)" }
+Start-Sleep -Seconds 2
+$early = @( Get-EventLog -LogName Application -Source HybridConnectionClientProxy -After $since -ErrorAction SilentlyContinue | Where-Object Message -match 'Serilog' )
+$early | Format-List TimeGenerated, EntryType, Message
+if( $early.Count -eq 0 ) { Fail 'no Event Log entry for a failure before the configuration was read' }
+
 Step 'install refuses a configuration that can''t start'
+'' | & $exe install --name $name --config $config
+if( $LASTEXITCODE -ne 2 ) { Fail "install with an invalid Serilog section exited $LASTEXITCODE, not 2" }
 Set-Content -Encoding utf8 $settings '{ "AppSettings": { "Proxies": [] } }'
 '' | & $exe install --name $name --config $config
 if( $LASTEXITCODE -ne 2 ) { Fail "install with a broken configuration exited $LASTEXITCODE, not 2" }

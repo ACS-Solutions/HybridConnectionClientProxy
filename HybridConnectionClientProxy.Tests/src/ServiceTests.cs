@@ -217,6 +217,21 @@ public class ServicePlanTests
 	}
 
 	[Fact]
+	public void CheckConfiguration_InvalidLoggingSettings_IsAConfigurationError()
+	{
+		// An override in the numbered form used before v1.2.0: entry 2 has no Name now that the defaults are named
+		using var dir = new TempConfigDirectory(
+			"""{ "Serilog": { "WriteTo": [ {}, {}, { "Args": { "path": "C:\\logs\\hccp-.log" } } ] }, "AppSettings": { "Proxies": [ { "HybridConnectionString": "Endpoint=sb://ns.servicebus.windows.net/;SharedAccessKeyName=my-rule;SharedAccessKey=ZHVtbXk=;EntityPath=e", "ListenPort": 41000 } ] } }"""
+		);
+
+		var ex = Assert.Throws<ConfigurationException>( () =>
+			ServicePlan.CheckConfiguration( new OverlayLocation( dir.Path, OverlaySource.CommandLine ) ) );
+
+		Assert.Contains( "Serilog", ex.Message );
+		Assert.Contains( ConfigurationLocator.OverlayFileName, ex.Message );
+	}
+
+	[Fact]
 	public void CheckConfiguration_IgnoresThisShellsEnvironment()
 	{
 		// The service won't see the installing user's environment variables, so install mustn't count them

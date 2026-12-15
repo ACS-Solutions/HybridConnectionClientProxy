@@ -68,6 +68,11 @@ internal static class Logging
 		if( OperatingSystem.IsWindows() )
 			logger.WriteTo.Debug();
 
+		// A Windows service has no console: without this, a failure before the configuration is read (an invalid
+		// Serilog section, say) leaves no trace, and Windows reports only that the service didn't start in time.
+		// Warnings and worse only, so that each start doesn't log "Reading Configuration" there too.
+		AddEventLogWhenWindowsService( logger, LogEventLevel.Warning );
+
 		return ( IsJournald
 			? logger.WriteTo.Console( outputTemplate: JournaldOutputTemplate )
 			: logger.WriteTo.Console()
@@ -80,11 +85,16 @@ internal static class Logging
 	/// </summary>
 	public const string EventLogSource = AppInfo.Name;
 
+	/// <param name="forService">
+	/// Add the Event Log when running as a Windows service. <c>install</c> passes <c>false</c> to check the
+	/// configuration without logging anything.
+	/// </param>
 	/// <exception cref="ConfigurationException">The Serilog section is invalid.</exception>
-	public static Logger CreateLogger( IConfiguration configuration )
+	public static Logger CreateLogger( IConfiguration configuration, bool forService = true )
 	{
 		var logger = new LoggerConfiguration().Enrich.With<SyslogPriorityEnricher>();
-		AddEventLogWhenWindowsService( logger );
+		if( forService )
+			AddEventLogWhenWindowsService( logger, LogEventLevel.Information );
 
 		if( !configuration.GetSection( "Serilog" ).Exists() )
 			return logger.WriteTo.Console().CreateLogger();
@@ -111,7 +121,7 @@ internal static class Logging
 	/// A Windows service has no console, so starts, stops, warnings and errors also go to the Windows Event Log
 	/// (Application log), where an administrator expects them. Debug detail stays in the file log.
 	/// </summary>
-	private static void AddEventLogWhenWindowsService( LoggerConfiguration logger )
+	private static void AddEventLogWhenWindowsService( LoggerConfiguration logger, LogEventLevel minimumLevel )
 	{
 		if( OperatingSystem.IsWindows() && ServiceHosting.IsWindowsService )
 			logger.WriteTo.EventLog(
@@ -120,7 +130,7 @@ internal static class Logging
 				manageEventSource: false,
 				// :lj renders values without the quotes Serilog's default adds to strings
 				outputTemplate: "{Message:lj}{NewLine}{Exception}",
-				restrictedToMinimumLevel: LogEventLevel.Information
+				restrictedToMinimumLevel: minimumLevel
 			);
 	}
 }
