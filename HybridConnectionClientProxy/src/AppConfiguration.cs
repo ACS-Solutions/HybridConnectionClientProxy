@@ -17,7 +17,11 @@ internal static class AppConfiguration
 	/// defaults (appsettings.json beside the binary, then platform defaults) → machine settings file →
 	/// user secrets (Debug builds) → environment variables → command line.
 	/// </summary>
-	public static ConfigurationManager Build( string[] args, OverlayLocation overlay )
+	/// <param name="fileSourcesOnly">
+	/// Only the settings files: no user secrets, environment variables or command line. <c>install</c> checks the
+	/// configuration this way, because the service it registers won't see the installing user's environment.
+	/// </param>
+	public static ConfigurationManager Build( string[] args, OverlayLocation overlay, bool fileSourcesOnly = false )
 	{
 		if( overlay.IsExplicit && !Directory.Exists( overlay.Directory ) )
 			throw new ConfigurationException(
@@ -34,6 +38,8 @@ internal static class AppConfiguration
 			configuration.AddInMemoryCollection( Logging.JournaldDefaults );
 
 		configuration.AddJsonFile( overlay.File, optional: true );
+		if( fileSourcesOnly )
+			return configuration;
 #if DEBUG
 		configuration.AddUserSecrets( typeof( AppConfiguration ).Assembly, optional: true );
 #endif

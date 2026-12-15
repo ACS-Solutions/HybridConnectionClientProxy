@@ -17,4 +17,10 @@ internal static class ExitCodes
 
 	/// <summary>A listen port could not be bound (in use, or not permitted). May succeed on retry.</summary>
 	public const int ListenError = 3;
+
+	/// <summary>
+	/// <c>install</c> or <c>uninstall</c> on Windows needs an administrator, and couldn't get one: run
+	/// non-interactively without elevation, or the UAC prompt was declined. Never returned by the proxy itself.
+	/// </summary>
+	public const int ElevationRequired = 4;
 }

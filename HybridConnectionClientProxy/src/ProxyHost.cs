@@ -54,27 +54,8 @@ internal sealed class ProxyHost
 		AppSettings settings,
 		Func<Proxy, string, IHybridConnectionProvider> providerFactory )
 	{
-		if( settings.Proxies.Length == 0 )
-			throw new ConfigurationException( "You must specify at least one proxy in the configuration (AppSettings:Proxies)." );
-
 		// Validate everything before binding anything
-		var planned = new List<(Proxy Proxy, string Label, IHybridConnectionProvider Provider)>();
-		for( int i = 0; i < settings.Proxies.Length; i++ )
-		{
-			var proxy = settings.Proxies[i];
-			var label = string.IsNullOrWhiteSpace( proxy.Name ) ? $"#{i}" : $"#{i} ({proxy.Name})";
-
-			if( proxy.ListenPort is < 0 or > IPEndPoint.MaxPort )
-				throw new ConfigurationException( $"Proxy {label}: ListenPort {proxy.ListenPort} is out of range." );
-
-			if( proxy.ListenPort == 0 )
-				throw new ConfigurationException( $"Proxy {label}: ListenPort is required." );
-
-			if( !string.IsNullOrWhiteSpace( proxy.ListenIPAddress ) && !IPAddress.TryParse( proxy.ListenIPAddress, out _ ) )
-				throw new ConfigurationException( $"Proxy {label}: ListenIPAddress '{proxy.ListenIPAddress}' is not an IP address." );
-
-			planned.Add( (proxy, label, providerFactory( proxy, label )) );
-		}
+		var planned = Validate( settings, providerFactory );
 
 		var host = new ProxyHost();
 		try
@@ -109,6 +90,40 @@ internal sealed class ProxyHost
 		}
 
 		return host;
+	}
+
+	/// <summary>
+	/// Checks <paramref name="settings"/> and creates each proxy's relay provider, without binding anything or
+	/// contacting the relay. Used by <see cref="Start"/>, and by <c>install</c> to refuse a configuration the
+	/// service couldn't start with.
+	/// </summary>
+	/// <exception cref="ConfigurationException">The configuration is invalid.</exception>
+	public static List<(Proxy Proxy, string Label, IHybridConnectionProvider Provider)> Validate(
+		AppSettings settings,
+		Func<Proxy, string, IHybridConnectionProvider> providerFactory )
+	{
+		if( settings.Proxies.Length == 0 )
+			throw new ConfigurationException( "You must specify at least one proxy in the configuration (AppSettings:Proxies)." );
+
+		var planned = new List<(Proxy Proxy, string Label, IHybridConnectionProvider Provider)>();
+		for( int i = 0; i < settings.Proxies.Length; i++ )
+		{
+			var proxy = settings.Proxies[i];
+			var label = string.IsNullOrWhiteSpace( proxy.Name ) ? $"#{i}" : $"#{i} ({proxy.Name})";
+
+			if( proxy.ListenPort is < 0 or > IPEndPoint.MaxPort )
+				throw new ConfigurationException( $"Proxy {label}: ListenPort {proxy.ListenPort} is out of range." );
+
+			if( proxy.ListenPort == 0 )
+				throw new ConfigurationException( $"Proxy {label}: ListenPort is required." );
+
+			if( !string.IsNullOrWhiteSpace( proxy.ListenIPAddress ) && !IPAddress.TryParse( proxy.ListenIPAddress, out _ ) )
+				throw new ConfigurationException( $"Proxy {label}: ListenIPAddress '{proxy.ListenIPAddress}' is not an IP address." );
+
+			planned.Add( (proxy, label, providerFactory( proxy, label )) );
+		}
+
+		return planned;
 	}
 
 	/// <summary>

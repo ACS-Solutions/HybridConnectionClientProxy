@@ -143,9 +143,16 @@ Logging uses [Serilog](https://github.com/serilog/serilog-settings-configuration
 
 ```sh
 HybridConnectionClientProxy [--config <dir>] [--<Section>:<Key>=<Value> ...]
+HybridConnectionClientProxy install [--name <name>] [--config <dir>] [--account <account>]
+HybridConnectionClientProxy uninstall [--name <name>]
+HybridConnectionClientProxy status [--name <name>]
 HybridConnectionClientProxy --version
 HybridConnectionClientProxy --help
 ```
+
+With no command it's a console program. Started by the Windows service-control manager or by systemd, it runs as
+a service instead; it tells which from how it was started, so no option is needed (see
+[As a service](#as-a-service-install-uninstall-status)).
 
 Interactively, press a key or Ctrl+C to stop. `SIGTERM` (e.g. `systemctl stop`) and `SIGINT` stop the listeners
 and close open connections, waiting at most 5 seconds.
@@ -161,11 +168,85 @@ Exit codes:
 | 1 | Unexpected error, including a proxy that stops accepting connections (a local fault; restarting re-binds every port) |
 | 2 | Configuration error (missing or invalid settings, including the `Serilog` section). Restarting will not help until the configuration is fixed |
 | 3 | A listen port could not be bound (in use or not permitted) |
+| 4 | `install` or `uninstall` on Windows needed an administrator and couldn't get one (run without a console to ask, or the UAC prompt was declined). Never returned by the proxy itself |
 
 An unhandled exception is logged (Fatal, redacted) before the runtime aborts the process, so it ends by signal
 rather than with one of these codes; systemd's `Restart=on-failure` treats both as failures.
 
-### As a systemd user service
+### As a service: install, uninstall, status
+
+`install` registers the proxy as a service and starts it: a **Windows service** on Windows, a **systemd user unit**
+on Linux. `uninstall` stops and removes it; `status` shows whether it's installed and running. Run `install` again
+to change the service or to upgrade: stop nothing first, just replace the program and run `install`.
+
+| Option | Meaning |
+|---|---|
+| `--name <name>` | Service or unit name. Default `HybridConnectionClientProxy` on Windows, `hybridconnectionclientproxy` on Linux. Use a different name to run more than one |
+| `--config <dir>` | The configuration directory the service uses (`install` only). Default: found as [above](#where-the-machine-settings-file-is-found), now, and recorded in the service, which doesn't see your shell's environment |
+| `--account <account>` | Windows only: the account it runs as (below) |
+
+The service reads its proxies from the settings files only, not from environment variables, so put them in
+`appsettings.<MachineName>.json` in the configuration directory. `install` checks that configuration first and
+refuses one the service couldn't start with (exit code 2), rather than registering a service that would only
+fail.
+
+**Restart after a fault:**
+
+| | Windows service | systemd user unit |
+|---|---|---|
+| After a crash or a non-zero exit | restart after 15 s, then 15 s, then every 60 s; the count resets after a day | restart after 15 s |
+| Repeated failures | keeps restarting, at most once a minute | five failures in ten minutes leave it failed, for monitoring to see |
+| A configuration error (exit code 2) | restarted too (Windows can't exempt one exit code), at most once a minute, each failure logged | not restarted: only a configuration change can fix it |
+| Stopping | the service-control manager's stop closes connections within 5 s | `TimeoutStopSec=30`; it closes connections within 5 s of `SIGTERM` |
+
+#### Windows
+
+```powershell
+# Copy the release to a folder of its own first: install refuses a program under your profile or %TEMP%
+Expand-Archive HybridConnectionClientProxy-<version>-win-x64.zip "C:\Program Files\HybridConnectionClientProxy"
+& "C:\Program Files\HybridConnectionClientProxy\HybridConnectionClientProxy.exe" install --config C:\ProgramData\HybridConnectionClientProxy
+```
+
+Installing needs an administrator. From an ordinary console, `install` asks for elevation through the UAC prompt
+and finishes in a new window; run without a console, it fails with exit code 4 instead.
+
+The service starts automatically (delayed, so after the network) and runs as **its own virtual account**,
+`NT SERVICE\<name>`, unless `--account` says otherwise:
+
+| `--account` | Runs as | Password |
+|---|---|---|
+| *(left out)* | `NT SERVICE\<name>`: least privilege, unique to this service | none |
+| `LocalService` or `NetworkService` | the built-in account | none |
+| `DOMAIN\name$` | a group managed service account | none |
+| `DOMAIN\user`, `.\user` or `user` | that user, granted "Log on as a service" | prompted for without echo, or one line on standard input; never on the command line |
+
+`LocalSystem` is refused: far more privilege than a TCP proxy needs.
+
+`install` grants the service account read access to the configuration directory. If the settings file holds a
+shared access key that ordinary users can also read, it warns, and offers to restrict the file to administrators,
+SYSTEM and the service account. Starts, stops, warnings and errors go to the **Application event log** (source
+`HybridConnectionClientProxy`), as well as the file log.
+
+#### Linux
+
+```sh
+~/.local/lib/hybridconnectionclientproxy/HybridConnectionClientProxy install --config ~/.config/hybridconnectionclientproxy
+journalctl --user -u hybridconnectionclientproxy -f
+```
+
+`install` writes `~/.config/systemd/user/<name>.service`, enables it and starts it, as you: no `sudo`. Run it in a
+login session of the user the service is for, not through `sudo` or `su`. The unit is `Type=notify`, so `install`
+returns once the proxy has bound its ports, or reports that it didn't start. Connection strings never go in the
+unit: it points the proxy at the configuration directory (`HCCP_CONFIG_DIR`).
+
+A user unit stops when its user logs out unless lingering is on. `install` and `status` say so when it's off; to
+keep the proxy running, `loginctl enable-linger "$USER"`.
+
+### A systemd user unit by hand, with keys in systemd credentials
+
+`install` reads the connection strings from the settings file. To keep shared access keys out of files altogether
+on Linux, either sign in with [Entra ID](#entra-id-sign-in-instead-of-a-key) (no key at all), or write the unit
+yourself as below.
 
 This keeps the connection strings out of files and out of the unit: each is encrypted with
 [`systemd-creds`](https://www.freedesktop.org/software/systemd/man/latest/systemd-creds.html) (bound to the

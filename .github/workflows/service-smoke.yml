@@ -1,0 +1,50 @@
+# Installs the proxy as a systemd user unit and as a Windows service on throwaway runners, kills it to check it
+# restarts, and removes it (#29). It needs no secrets: the proxy listens without contacting the relay.
+
+name: Service install
+
+on:
+  push:
+    branches: [ "master" ]
+  pull_request:
+    branches: [ "master" ]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest ]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+
+    steps:
+    - uses: actions/checkout@v7
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: 10.0.x
+
+    # The runner has no login session, so start the runner user's systemd user manager by turning lingering on
+    - name: Start a systemd user manager
+      if: runner.os == 'Linux'
+      run: |
+        sudo loginctl enable-linger "$USER"
+        uid="$(id -u)"
+        for _ in $(seq 1 30); do [ -S "/run/user/$uid/bus" ] && break; sleep 1; done
+        echo "XDG_RUNTIME_DIR=/run/user/$uid" >> "$GITHUB_ENV"
+        echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus" >> "$GITHUB_ENV"
+
+    - name: Install, restart and remove (systemd user unit)
+      if: runner.os == 'Linux'
+      run: eng/service-smoke.sh
+
+    # Windows runners run elevated, so install needs no UAC prompt
+    - name: Install, restart and remove (Windows service)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: eng/service-smoke.ps1
