@@ -20,11 +20,22 @@ function Fail( $text ) {
 	Get-EventLog -LogName Application -Source HybridConnectionClientProxy -Newest 20 -ErrorAction SilentlyContinue | Format-List TimeGenerated, EntryType, Message
 	exit 1
 }
+# The test certificate and its private key. Remove-Item -DeleteKey can't bind to piped certificates in PowerShell 7.
+function RemoveSmokeCertificates {
+	$store = [Security.Cryptography.X509Certificates.X509Store]::new( 'My', 'LocalMachine' )
+	$store.Open( 'ReadWrite' )
+	foreach( $c in @( $store.Certificates | Where-Object Subject -eq 'CN=hccp-smoke' ) ) {
+		$key = [Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey( $c )
+		if( $key -is [Security.Cryptography.RSACng] ) { $key.Key.Delete() }
+		$store.Remove( $c )
+	}
+	$store.Close()
+}
 function ServicePid { (Get-CimInstance Win32_Service -Filter "Name='$name'").ProcessId }
 function Listening( $on = $port ) { try { $c = [Net.Sockets.TcpClient]::new( '127.0.0.1', $on ); $c.Dispose(); $true } catch { $false } }
 
 if( Test-Path $work ) { Remove-Item $work -Recurse -Force }
-Get-ChildItem Cert:\LocalMachine\My | Where-Object Subject -eq 'CN=hccp-smoke' | Remove-Item -DeleteKey
+RemoveSmokeCertificates
 
 Step 'Publish (self-contained single file, as released)'
 dotnet publish (Join-Path $root 'HybridConnectionClientProxy\HybridConnectionClientProxy.csproj') --configuration Release `
@@ -131,6 +142,6 @@ if( ( & $exe status --name $name | Out-String ) -notmatch 'not installed' ) { Fa
 if( $LASTEXITCODE -ne 0 ) { Fail "second uninstall exited $LASTEXITCODE" }
 
 Remove-Item $work -Recurse -Force
-Remove-Item "Cert:\LocalMachine\My\$thumbprint" -DeleteKey
+RemoveSmokeCertificates
 Write-Host ''
 Write-Host 'Service smoke test passed.'
