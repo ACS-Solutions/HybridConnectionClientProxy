@@ -55,8 +55,13 @@
     "dotnet list package" with the vulnerable and include-transitive options reports nothing, and the tests pass. When
     Microsoft.Azure.Relay moves to 8.x, remove them. Azure.Core needs no pin: Azure.Identity, referenced directly above,
     decides its version.
+
+    Microsoft.Bcl.Cryptography (#30): Microsoft.IdentityModel.Tokens 8.23.0 (and 8.25.0) asks for 10.0.2, which has the
+    high-severity advisory GHSA-jhxf-6qff-p2jg (CVE-2026-128145), fixed in 10.0.16. Remove this pin, with the two above,
+    when the Relay SDK no longer needs the IdentityModel packages, or sooner if IdentityModel asks for 10.0.16 or later.
   -->
   <ItemGroup>
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.23.0" />
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.23.0" />
   </ItemGroup>
