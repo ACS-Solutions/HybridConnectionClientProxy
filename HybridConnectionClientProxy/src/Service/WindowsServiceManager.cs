@@ -2,6 +2,8 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Security.Principal;
 using System.Text;
 
@@ -32,6 +34,7 @@ internal sealed class WindowsServiceManager( string[] originalArguments ) : ISer
 
 		var plan = ServicePlan.Create( request );
 		RefuseUnsuitableLocation( plan.ProgramPath );
+		RefuseCurrentUserCertificates( plan.Certificates );
 		var account = ServiceAccount.Parse( request.Account, request.Name );
 		var password = account.NeedsPassword ? ReadPassword( account.StartName ) : null;
 
@@ -72,6 +75,8 @@ internal sealed class WindowsServiceManager( string[] originalArguments ) : ISer
 
 		RegisterEventSource();
 		GrantConfigurationAccess( plan.ConfigDirectory, sid, account.StartName );
+		GrantCertificateAccess( plan.Certificates, sid, account.StartName );
+		CertificateInstallChecks.WarnOfExpiry( plan.Certificates );
 
 		try
 		{
@@ -313,6 +318,102 @@ internal sealed class WindowsServiceManager( string[] originalArguments ) : ISer
 		restricted.AddAccessRule( new FileSystemAccessRule( sid, FileSystemRights.Read, AccessControlType.Allow ) );
 		settingsFile.SetAccessControl( restricted );
 		Console.WriteLine( "  Restricted." );
+	}
+
+	/// <summary>
+	/// A service account has a CurrentUser store of its own, so it would never find a certificate in the installer's.
+	/// </summary>
+	internal static void RefuseCurrentUserCertificates( IEnumerable<SigningCertificate> certificates )
+	{
+		var mine = certificates.FirstOrDefault( certificate => certificate.StoreLocation == StoreLocation.CurrentUser );
+		if( mine is not null )
+			throw new ConfigurationException(
+				$@"{mine.Scope}: certificate {mine.Certificate.Thumbprint} is in CurrentUser\My, which the service's account can't see. " +
+				@"Import it, with its private key, into LocalMachine\My (certlm.msc, or Import-PfxCertificate -CertStoreLocation Cert:\LocalMachine\My), " +
+				"and run install again."
+			);
+	}
+
+	/// <summary>
+	/// Lets the service account read each certificate's private key: the key file of one in LocalMachine\My, or the
+	/// PEM or PFX file. Warns if a key can be exported, or a file read by ordinary users.
+	/// </summary>
+	private static void GrantCertificateAccess( IEnumerable<SigningCertificate> certificates, SecurityIdentifier sid, string accountName )
+	{
+		foreach( var certificate in certificates )
+		{
+			var described = $"certificate {certificate.Certificate.Thumbprint} ({certificate.Source})";
+			if( certificate.FilePath is { } path )
+			{
+				var file = new FileInfo( path );
+				GrantRead( file, sid );
+				Console.WriteLine( $"  {accountName} can read {path}." );
+				var readers = BroadReaders( file );
+				if( readers.Count > 0 )
+					Console.WriteLine(
+						$"Warning: {path} holds a private key, and {string.Join( ", ", readers )} can read it. " +
+						@"Restrict it to administrators, SYSTEM and the service account, or use a certificate in LocalMachine\My instead."
+					);
+				continue;
+			}
+
+			var key = PrivateKeyFile( certificate.Certificate );
+			if( key.File is null )
+				Console.WriteLine(
+					$"Warning: couldn't find the private key file of {described}, so {accountName} may not be able to read it. " +
+					$"In certlm.msc, right-click the certificate, All Tasks, Manage Private Keys, and give {accountName} Read."
+				);
+			else
+			{
+				GrantRead( key.File, sid );
+				Console.WriteLine( $"  {accountName} can read the private key of {described}." );
+			}
+
+			if( key.Exportable )
+				Console.WriteLine(
+					$"Warning: the private key of {described} can be exported, so an administrator could copy it off this machine. " +
+					"A certificate made with a non-exportable key (New-SelfSignedCertificate -KeyExportPolicy NonExportable) can't be."
+				);
+		}
+	}
+
+	private static void GrantRead( FileInfo file, SecurityIdentifier sid )
+	{
+		var acl = file.GetAccessControl();
+		acl.AddAccessRule( new FileSystemAccessRule( sid, FileSystemRights.Read, AccessControlType.Allow ) );
+		file.SetAccessControl( acl );
+	}
+
+	/// <summary>
+	/// The file holding a LocalMachine certificate's private key (CNG or the older CryptoAPI), and whether the key
+	/// can be exported. A key in hardware (a TPM or smart card) has no file.
+	/// </summary>
+	private static (FileInfo? File, bool Exportable) PrivateKeyFile( X509Certificate2 certificate )
+	{
+		using var key = certificate.GetRSAPrivateKey();
+		string? name = null;
+		var exportable = false;
+		switch( key )
+		{
+			case RSACng cng:
+				name = cng.Key.UniqueName;
+				try { exportable = ( cng.Key.ExportPolicy & ( CngExportPolicies.AllowExport | CngExportPolicies.AllowPlaintextExport ) ) != 0; }
+				catch( CryptographicException ) { }
+				break;
+			case RSACryptoServiceProvider csp:
+				name = csp.CspKeyContainerInfo.UniqueKeyContainerName;
+				exportable = csp.CspKeyContainerInfo.Exportable;
+				break;
+		}
+
+		if( string.IsNullOrEmpty( name ) )
+			return (null, exportable);
+
+		var crypto = Path.Combine( Environment.GetFolderPath( Environment.SpecialFolder.CommonApplicationData ), "Microsoft", "Crypto" );
+		var file = new[] { Path.Combine( crypto, "Keys", name ), Path.Combine( crypto, "RSA", "MachineKeys", name ) }
+			.Select( candidate => new FileInfo( candidate ) )
+			.FirstOrDefault( candidate => candidate.Exists );
+		return (file, exportable);
 	}
 
 	private static bool HoldsSharedAccessKey( string path )

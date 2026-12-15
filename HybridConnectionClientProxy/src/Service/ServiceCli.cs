@@ -78,6 +78,11 @@ internal static class ServiceCli
 internal sealed record ServicePlan( string FileName, IReadOnlyList<string> PrefixArguments, string ProgramPath, string ConfigDirectory )
 {
 	/// <summary>
+	/// The certificates the configuration signs in with (#32), for <c>install</c> to grant access to and check.
+	/// </summary>
+	public IReadOnlyList<SigningCertificate> Certificates { get; init; } = [];
+
+	/// <summary>
 	/// Works out what to register for <paramref name="request"/> and checks the configuration the service will read.
 	/// </summary>
 	/// <exception cref="ConfigurationException">The configuration directory or the configuration is unusable.</exception>
@@ -96,16 +101,17 @@ internal sealed record ServicePlan( string FileName, IReadOnlyList<string> Prefi
 				$"in it, or name another with {ConfigurationLocator.ConfigDirectorySwitch} <dir>."
 			);
 
-		CheckConfiguration( overlay with { Directory = configDirectory } );
-		return new ServicePlan( fileName, prefixArguments, programPath, configDirectory );
+		var certificates = CheckConfiguration( overlay with { Directory = configDirectory } );
+		return new ServicePlan( fileName, prefixArguments, programPath, configDirectory ) { Certificates = certificates };
 	}
 
 	/// <summary>
 	/// Reads the configuration as the service will (settings files only) and checks it would start, without binding
 	/// a port or contacting the relay. A service that can't start would only fail, and on Windows keep restarting.
 	/// </summary>
+	/// <returns>The certificates it signs in with.</returns>
 	/// <exception cref="ConfigurationException">The configuration is invalid.</exception>
-	internal static void CheckConfiguration( OverlayLocation overlay )
+	internal static IReadOnlyList<SigningCertificate> CheckConfiguration( OverlayLocation overlay )
 	{
 		var configuration = AppConfiguration.Build( [], overlay, fileSourcesOnly: true );
 		try
@@ -114,7 +120,9 @@ internal sealed record ServicePlan( string FileName, IReadOnlyList<string> Prefi
 			using( Logging.CreateLogger( configuration, forService: false ) ) { }
 
 			var settings = AppConfiguration.BindAppSettings( configuration );
-			ProxyHost.Validate( settings, new HybridConnectionProviderFactory( settings.EntraId ).Create );
+			var factory = new HybridConnectionProviderFactory( settings.EntraId );
+			ProxyHost.Validate( settings, factory.Create );
+			return factory.Certificates;
 		}
 		catch( ConfigurationException ex )
 		{
@@ -139,6 +147,24 @@ internal sealed record ServicePlan( string FileName, IReadOnlyList<string> Prefi
 		if( !File.Exists( assembly ) )
 			throw new ServiceCommandException( ExitCodes.UnexpectedError, "Can't tell where this program's assembly is." );
 		return (processPath, [ assembly ], assembly);
+	}
+}
+
+/// <summary>
+/// What <c>install</c> says about certificates on any platform.
+/// </summary>
+internal static class CertificateInstallChecks
+{
+	/// <summary>
+	/// Prints a warning for each certificate that expires soon.
+	/// </summary>
+	public static void WarnOfExpiry( IEnumerable<SigningCertificate> certificates )
+	{
+		foreach( var certificate in certificates )
+		{
+			if( CertificateLoader.ExpiryWarning( certificate, DateTimeOffset.UtcNow ) is { } warning )
+				Console.WriteLine( $"Warning: {warning}" );
+		}
 	}
 }
 
