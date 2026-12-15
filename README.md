@@ -75,6 +75,7 @@ Each proxy is an entry in `AppSettings:Proxies`:
 | `HybridConnectionString` | yes | `Endpoint=sb://<namespace>.servicebus.windows.net/;SharedAccessKeyName=<rule>;SharedAccessKey=<key>;EntityPath=<hybrid connection>`, or without `SharedAccessKeyName` and `SharedAccessKey` to [sign in with Entra ID](#entra-id-sign-in-instead-of-a-key) |
 | `ListenPort` | yes | Local TCP port to listen on |
 | `ListenIPAddress` | no | Local address to listen on; defaults to `127.0.0.1` |
+| `EntraId` | no | How this proxy [signs in with Entra ID](#entra-id-sign-in-instead-of-a-key), replacing `AppSettings:EntraId` for it: for a hybrid connection in another tenant |
 
 As environment variables (`__` separates the levels, the number is the proxy's index):
 
@@ -227,6 +228,11 @@ shared access key that ordinary users can also read, it warns, and offers to res
 SYSTEM and the service account. Starts, stops, warnings and errors go to the **Application event log** (source
 `HybridConnectionClientProxy`), as well as the file log.
 
+For a proxy that [signs in with a certificate](#a-certificate-on-a-machine-outside-azure), `install` grants the
+service account read access to the certificate's private key, and warns if the key can be exported. The
+certificate must be in `LocalMachine\My`: `install` refuses one in your own `CurrentUser\My`, which the service
+account can't see.
+
 #### Linux
 
 ```sh
@@ -238,6 +244,9 @@ journalctl --user -u hybridconnectionclientproxy -f
 login session of the user the service is for, not through `sudo` or `su`. The unit is `Type=notify`, so `install`
 returns once the proxy has bound its ports, or reports that it didn't start. Connection strings never go in the
 unit: it points the proxy at the configuration directory (`HCCP_CONFIG_DIR`).
+
+For a proxy that [signs in with a certificate](#a-certificate-on-a-machine-outside-azure), `install` warns if
+anyone but its owner can read the PEM file (fix it with `chmod 600`).
 
 A user unit stops when its user logs out unless lingering is on. `install` and `status` say so when it's off; to
 keep the proxy running, `loginctl enable-linger "$USER"`.
@@ -329,13 +338,14 @@ A proxy whose `HybridConnectionString` has no shared access key
 (`Endpoint=sb://my-relay-namespace.servicebus.windows.net/;EntityPath=sql-dev`) signs in with Microsoft Entra ID,
 so no key is stored anywhere. The identity needs the **Azure Relay Sender** role on the hybrid connection (or its
 namespace). Shared-key proxies keep working, and the two can be mixed. How to sign in is set once, in
-`AppSettings:EntraId`, for every key-less proxy:
+`AppSettings:EntraId`, for every key-less proxy, or on a proxy of its own (below):
 
 | `Method` | Signs in as | Other settings |
 |---|---|---|
 | `ManagedIdentity` | The Azure resource's managed identity | `ClientId` for a user-assigned identity; leave it out for the system-assigned one |
 | `WorkloadIdentity` | An app or user-assigned identity, by exchanging a federated token read from a file (Kubernetes workload identity, or an OIDC issuer of your own) | `TenantId`, `ClientId`, `TokenFile`; each defaults to `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_FEDERATED_TOKEN_FILE` |
 | `AzureCli` | The account `az login` (or `azure/login` in GitHub Actions) signed in | `TenantId`, optional |
+| `Certificate` | An app registration, with a certificate on this machine: for [machines outside Azure](#a-certificate-on-a-machine-outside-azure) | `TenantId`, `ClientId`, and one of `CertificateThumbprint` (a certificate in the `My` store: `LocalMachine`, then `CurrentUser`) or `CertificatePath` (the full path of a PEM file with the certificate and its unencrypted key, or a PFX without a password) |
 
 ```sh
 AppSettings__EntraId__Method=WorkloadIdentity
@@ -348,6 +358,75 @@ AppSettings__Proxies__0__ListenPort=14331
 
 The token is renewed shortly before it expires; a workload identity's token file must be kept fresh by whatever
 writes it. `TokenFile` is logged as `***`, like anything with "Token" in its name.
+
+**More than one tenant.** A proxy may carry its own `EntraId` section, which replaces `AppSettings:EntraId` for
+that proxy. That's how proxies reach hybrid connections in different tenants. One certificate can serve an app in
+each of them. Proxies that sign in the same way share one credential and token.
+
+```json
+{ "AppSettings": {
+    "EntraId": { "Method": "Certificate", "TenantId": "<tenant A>", "ClientId": "<app in tenant A>",
+                 "CertificateThumbprint": "<thumbprint>" },
+    "Proxies": [
+      { "Name": "sql-dev", "ListenPort": 14331,
+        "HybridConnectionString": "Endpoint=sb://relay-a.servicebus.windows.net/;EntityPath=sql-dev" },
+      { "Name": "app-live", "ListenPort": 14332,
+        "HybridConnectionString": "Endpoint=sb://relay-b.servicebus.windows.net/;EntityPath=app-live",
+        "EntraId": { "Method": "Certificate", "TenantId": "<tenant B>", "ClientId": "<app in tenant B>",
+                     "CertificateThumbprint": "<thumbprint>" } } ] } }
+```
+
+A proxy with a shared access key can't also have an `EntraId` section of its own.
+
+#### A certificate on a machine outside Azure
+
+A machine that isn't an Azure VM or Arc-enabled has no managed identity. Rather than a shared access key in a file,
+it can sign in as an app registration whose credential is a certificate on the machine. On Windows the private key
+can be made non-exportable, so it can't be copied off the machine, and only the service account can read it.
+Revoking a machine means deleting its app, or its certificate on the app.
+
+1. **Make the certificate** (RSA; Entra ID app credentials need it). On Windows, in an elevated PowerShell:
+
+   ```powershell
+   $cert = New-SelfSignedCertificate -Subject "CN=Hybrid Connection Client Proxy ($env:COMPUTERNAME)" `
+       -CertStoreLocation Cert:\LocalMachine\My -KeyExportPolicy NonExportable -KeyAlgorithm RSA -KeyLength 2048 `
+       -Provider 'Microsoft Software Key Storage Provider' -NotAfter (Get-Date).AddYears( 1 )
+   Export-Certificate -Cert $cert -FilePath "$env:COMPUTERNAME.cer"   # the public part only
+   $cert.Thumbprint
+   ```
+
+   On Linux, a PEM file with the certificate and key, readable only by you:
+
+   ```sh
+   openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=Hybrid Connection Client Proxy ($(hostname))" \
+       -keyout key.pem -out cert.pem
+   cat cert.pem key.pem > ~/.config/hybridconnectionclientproxy/hccp.pem && rm key.pem
+   chmod 600 ~/.config/hybridconnectionclientproxy/hccp.pem
+   ```
+
+2. **Register an app** for the machine in the hybrid connection's tenant, and upload the public part (`.cer`, or
+   `cert.pem`) as its certificate credential:
+
+   ```sh
+   az ad app create --display-name "Hybrid Connection Client Proxy (<machine>)" --query appId -o tsv
+   az ad sp create --id <app id>
+   az ad app credential reset --id <app id> --cert "@<machine>.cer or cert.pem" --append
+   ```
+
+3. **Grant it Azure Relay Sender** on the hybrid connection only:
+
+   ```sh
+   az role assignment create --assignee <app id> --role "Azure Relay Sender" \
+       --scope $(az relay hyco show -g <resource group> --namespace-name <namespace> -n <hybrid connection> --query id -o tsv)
+   ```
+
+4. **Configure it**: `Method` `Certificate`, with the tenant id, the app id, and `CertificateThumbprint` (Windows)
+   or `CertificatePath` (Linux), and a connection string without a key. Then run `install`.
+
+The certificate is loaded at start: if it's missing, expired, keyless or unreadable, that's a configuration error
+(exit code 2). From 30 days before it expires, the proxy warns at start and daily (in the Event Log too, as a
+Windows service): make a new certificate, add it to the app, point the configuration at it, then remove the old one
+from the app.
 
 ## Building a release
 

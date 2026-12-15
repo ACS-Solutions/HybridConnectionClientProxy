@@ -9,6 +9,7 @@ set -euo pipefail
 
 name=hccp-smoke
 port=47123
+cert_port=47124
 root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
 bin="$work/bin/HybridConnectionClientProxy"
@@ -25,24 +26,48 @@ dotnet publish "$root/HybridConnectionClientProxy/HybridConnectionClientProxy.cs
 
 mkdir "$work/config"
 settings="$work/config/appsettings.$(hostname).json"
+
+# Entra ID sign-in with a certificate (#32), on a second proxy with settings of its own: a PEM file, mode 0600,
+# expiring within 30 days so the service warns. The service loads it at start, or fails with exit 2.
+step "Certificate PEM file, expiring in 20 days"
+pem="$work/config/hccp-smoke.pem"
+openssl req -x509 -newkey rsa:2048 -nodes -days 20 -subj /CN=hccp-smoke -keyout "$work/key.pem" -out "$work/cert.pem" 2>/dev/null
+cat "$work/cert.pem" "$work/key.pem" > "$pem"
+rm "$work/key.pem"
+chmod 600 "$pem"
+
 cat > "$settings" <<EOF
-{ "AppSettings": { "Proxies": [ { "Name": "smoke", "ListenPort": $port,
-  "HybridConnectionString": "Endpoint=sb://example.invalid/;SharedAccessKeyName=my-rule;SharedAccessKey=ZHVtbXk=;EntityPath=e" } ] } }
+{ "AppSettings": { "Proxies": [
+  { "Name": "smoke", "ListenPort": $port,
+    "HybridConnectionString": "Endpoint=sb://example.invalid/;SharedAccessKeyName=my-rule;SharedAccessKey=ZHVtbXk=;EntityPath=e" },
+  { "Name": "cert", "ListenPort": $cert_port,
+    "HybridConnectionString": "Endpoint=sb://example.invalid/;EntityPath=e2",
+    "EntraId": { "Method": "Certificate", "TenantId": "00000000-0000-0000-0000-00000000000a",
+      "ClientId": "00000000-0000-0000-0000-000000000001", "CertificatePath": "$pem" } } ] } }
 EOF
 
 step "install"
-"$bin" install --name "$name" --config "$work/config" || fail "install exited $?"
+"$bin" install --name "$name" --config "$work/config" > "$work/install.txt" || fail "install exited $?"
+cat "$work/install.txt"
+grep -q 'expires on' "$work/install.txt" || fail "install didn't warn of the certificate's expiry"
+if grep -q 'chmod 600' "$work/install.txt"; then fail "install warned about a key file with mode 0600"; fi
 [[ -f "$unit" ]] || fail "no unit file at $unit"
 grep -q '^Type=notify$' "$unit" || fail "unit isn't Type=notify"
 systemctl --user is-active --quiet "$name" || fail "not active after install"
 ss -ltn | grep -q ":$port " || fail "not listening on $port"
+ss -ltn | grep -q ":$cert_port " || fail "not listening on $cert_port (the certificate proxy)"
+journalctl --user -u "$name" -n 50 --no-pager | grep -q "certificate .* expires on" || fail "no certificate expiry warning in the journal"
 
 step "status"
 "$bin" status --name "$name" | tee "$work/status.txt"
 grep -q 'ActiveState: active' "$work/status.txt" || fail "status doesn't say active"
 
-step "install again (idempotent)"
-"$bin" install --name "$name" --config "$work/config" || fail "second install exited $?"
+step "install again (idempotent), with the key file readable by others"
+chmod 644 "$pem"
+"$bin" install --name "$name" --config "$work/config" > "$work/install.txt" || fail "second install exited $?"
+cat "$work/install.txt"
+grep -q 'chmod 600' "$work/install.txt" || fail "install didn't warn about a key file others can read"
+chmod 600 "$pem"
 [[ "$(systemctl --user list-unit-files "$name.service" --no-legend | wc -l)" == 1 ]] || fail "more than one unit"
 
 step "kill -9: restarts after about 15 s"
