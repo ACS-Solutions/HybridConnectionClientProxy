@@ -67,10 +67,38 @@ if (( $(stat -c %s "$work/linux-x64/$name") > 25000000 )); then
 	exit 1
 fi
 
+# The Windows archive carries its own runtime, so it must be the latest patch, with every security fix (#30).
+# A self-contained publish takes the newest patch its SDK knows of, and that can lag: v1.3.0's archive carried
+# 10.0.15 after 10.0.16 was out, whichever SDK on the runner built it. So name the version explicitly: the
+# latest stable runtime pack on NuGet.
+runtime_pack=microsoft.netcore.app.runtime.win-x64
+runtime_version="${HCCP_RUNTIME_VERSION:-$(python3 - "$runtime_pack" "$(dotnet msbuild "$project" -getProperty:TargetFramework | sed "s/^net//")" <<'PY'
+import json, sys, urllib.request
+
+pack, line = sys.argv[1], sys.argv[2]
+with urllib.request.urlopen(f"https://api.nuget.org/v3-flatcontainer/{pack}/index.json", timeout=60) as response:
+    versions = json.load(response)["versions"]
+stable = [v for v in versions if v.startswith(line + ".") and "-" not in v]
+print(max(stable, key=lambda v: tuple(int(part) for part in v.split("."))))
+PY
+)}"
+if [[ ! "$runtime_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+	echo "Couldn't work out the latest .NET runtime patch (got '$runtime_version')" >&2
+	exit 1
+fi
+echo "Packaging with .NET SDK $(dotnet --version); win-x64 bundles .NET runtime $runtime_version"
+
 publish win-x64 -p:SelfContained=true \
+	-p:RuntimeFrameworkVersion="$runtime_version" \
 	-p:IncludeNativeLibrariesForSelfExtract=true \
 	-p:EnableCompressionInSingleFile=true
 expect_files "$work/win-x64" "$name.exe" appsettings.json appsettings.Windows.json README.md LICENSE.txt
+# Check what was actually bundled, from the runtime pack named in the single file's manifest
+bundled="$(grep -aoE "runtimepack\.Microsoft\.NETCore\.App\.Runtime\.win-x64/[0-9]+\.[0-9]+\.[0-9]+" "$work/win-x64/$name.exe" | sort -u | sed 's|.*/||')"
+if [[ "$bundled" != "$runtime_version" ]]; then
+	echo "win-x64 bundles .NET runtime '${bundled:-unknown}', not $runtime_version" >&2
+	exit 1
+fi
 
 linux_asset="$name-$version-linux-x64.tar.gz"
 win_asset="$name-$version-win-x64.zip"
