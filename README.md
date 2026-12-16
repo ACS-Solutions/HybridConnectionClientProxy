@@ -433,7 +433,9 @@ from the app.
 Pushing a tag `v<version>` (e.g. `v1.2.0`, or `v1.2.0-rc.1` for a pre-release) runs
 [`.github/workflows/release.yml`](.github/workflows/release.yml): it builds and tests, packages with
 [`eng/package.sh`](eng/package.sh), attests build provenance and creates the GitHub release. Running the workflow
-manually builds and packages without attesting or releasing. To package locally:
+manually builds and packages without attesting or releasing. The Windows archive is self-contained, so it
+carries its own .NET runtime: `eng/package.sh` bundles the latest stable runtime patch on NuGet (not whichever
+patch the SDK knows of), and fails if the bundle carries any other. To package locally:
 
 ```sh
 eng/package.sh 1.2.0 dist
