@@ -68,8 +68,9 @@ if (( $(stat -c %s "$work/linux-x64/$name") > 25000000 )); then
 fi
 
 # The Windows archive carries its own runtime, so it must be the latest patch, with every security fix (#30).
-# A self-contained publish takes the newest patch its SDK knows of, which can lag: SDK 10.0.405 bundled 10.0.15
-# after 10.0.16 was out. So name the version explicitly: the latest stable runtime pack on NuGet.
+# A self-contained publish takes the newest patch its SDK knows of, and that can lag: v1.3.0's archive carried
+# 10.0.15 after 10.0.16 was out, whichever SDK on the runner built it. So name the version explicitly: the
+# latest stable runtime pack on NuGet.
 runtime_pack=microsoft.netcore.app.runtime.win-x64
 runtime_version="${HCCP_RUNTIME_VERSION:-$(python3 - "$runtime_pack" "$(dotnet msbuild "$project" -getProperty:TargetFramework | sed "s/^net//")" <<'PY'
 import json, sys, urllib.request
@@ -85,7 +86,7 @@ if [[ ! "$runtime_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 	echo "Couldn't work out the latest .NET runtime patch (got '$runtime_version')" >&2
 	exit 1
 fi
-echo "win-x64 bundles .NET runtime $runtime_version"
+echo "Packaging with .NET SDK $(dotnet --version); win-x64 bundles .NET runtime $runtime_version"
 
 publish win-x64 -p:SelfContained=true \
 	-p:RuntimeFrameworkVersion="$runtime_version" \
