@@ -7,7 +7,7 @@ If you run your code on-prem, you can usually connect directly to your on-prem r
 
 ## How does it work in Azure then?
 
-Under the hood, Microsoft implement the client-side (running in your Azure Web App) of the Hybrid Connections by loading a process called workerforwarder.exe under the active website in IIS. You can see it in the Process Explorer in [Kudu](https://\<yoursite\>.scm.azurewebsites.net/ProcessExplorer) and if you look around the DebugConsole you'll see the binaries in `C:\Program Files\PortBridge`. It's a bit old and its configuration comes from an environment variable called `WEBSITE_RELAYS` whose contents are Base64-encoded XML. It's written in old-schood .NET Framework 4.7. The clumsy configuration alone means it's not really usable as-is in your dev or production environment.
+Under the hood, Microsoft implement the client-side (running in your Azure Web App) of the Hybrid Connections by loading a process called workerforwarder.exe under the active website in IIS. You can see it in the Process Explorer in [Kudu](https://\<yoursite\>.scm.azurewebsites.net/ProcessExplorer) and if you look around the DebugConsole you'll see the binaries in `C:\Program Files\PortBridge`. It's a bit old and its configuration comes from an environment variable called `WEBSITE_RELAYS` whose contents are Base64-encoded XML. It's written in old-school .NET Framework 4.7. The clumsy configuration alone means it's not really usable as-is in your dev or production environment.
 
 ## Enter the Hybrid Connection Client Proxy
 *Connect to on-prem resources from anywhere.*
@@ -16,10 +16,53 @@ Hybrid Connection Client Proxy is
 - Written as a console app in .NET 10
 - Uses the official Microsoft.Azure.Relay to provide the Service Bus connections and implement the Hybrid Connection protocol
 - Configured from JSON files, environment variables or the command line (and UserSecrets for development)
-- Runs on Windows and Linux, interactively or as a service (systemd, with logs in the journal)
+- Runs on Windows and Linux, interactively or as a service: it installs itself as a Windows service or a systemd
+  user unit, and restarts itself after a fault
+- Signs in with a shared access key, or with Entra ID (a managed identity, or a certificate on a machine outside
+  Azure), so no key need be stored at all
 
 It listens on one or more local TCP ports and tunnels each accepted connection through Azure Relay to the
 on-prem endpoint registered behind the hybrid connection.
+
+## Quick start
+
+1. **Download** the [latest release](https://github.com/ACS-Solutions/HybridConnectionClientProxy/releases/latest)
+   for your platform and extract it into a folder of its own (details [below](#installing-a-release)). On Windows,
+   not under your profile or `%TEMP%`: a service shouldn't run from there.
+   - Windows: `HybridConnectionClientProxy-<version>-win-x64.zip`, which needs nothing else.
+   - Linux: `HybridConnectionClientProxy-<version>-linux-x64.tar.gz`, which needs the .NET 10 runtime.
+
+2. **Configure** your proxies in `appsettings.<MachineName>.json` (the computer's name, e.g.
+   `appsettings.MYLAPTOP.json`) in a configuration folder:
+
+   ```json
+   { "AppSettings": { "Proxies": [
+       { "Name": "sql-dev", "ListenPort": 14331,
+         "HybridConnectionString": "Endpoint=sb://<namespace>.servicebus.windows.net/;SharedAccessKeyName=<rule>;SharedAccessKey=<key>;EntityPath=<hybrid connection>" } ] } }
+   ```
+
+   Leave out `SharedAccessKeyName` and `SharedAccessKey` to [sign in with Entra ID](#entra-id-sign-in-instead-of-a-key)
+   instead of a key.
+
+3. **Install** it as a service, which starts it and starts it again after a reboot or a fault:
+
+   ```powershell
+   # Windows: asks for elevation through the UAC prompt
+   & "C:\Program Files\HybridConnectionClientProxy\HybridConnectionClientProxy.exe" install --config C:\ProgramData\HybridConnectionClientProxy
+   ```
+
+   ```sh
+   # Linux: a systemd user unit, run as you, no sudo
+   ~/.local/lib/hybridconnectionclientproxy/HybridConnectionClientProxy install --config ~/.config/hybridconnectionclientproxy
+   ```
+
+   `install` checks the configuration first and refuses one the service couldn't start with.
+
+4. **Connect** your client to the local port: `localhost:14331` in the example. `status` shows how the service is
+   doing, and `uninstall` removes it ([more](#as-a-service-install-uninstall-status)).
+
+To try it without installing anything, run the program with `--config <folder>` and no command: it runs in the
+console until you press a key.
 
 ## Installing a release
 
@@ -443,6 +486,4 @@ eng/package.sh 1.2.0 dist
 
 ## Contributing
 
-Yes please! This is a rough first cut, enough to get it working, but I haven't stress-tested it for memory leaks or other issues so be cautious using it in a production environment.
-
-Fork me and send in your PR :-)
+Yes please! Open an issue, or fork the repository and send a pull request.
