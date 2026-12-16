@@ -290,7 +290,7 @@ public class ProxyServiceTests
 
 		await service.StopAsync( CancellationToken.None );
 		using var late = new TcpClient();
-		await Assert.ThrowsAnyAsync<SocketException>( () => late.ConnectAsync( IPAddress.Loopback, port ) );
+		await Assert.ThrowsAnyAsync<SocketException>( () => late.ConnectAsync( IPAddress.Loopback, port, TestContext.Current.CancellationToken ).AsTask() );
 		Assert.False( service.AcceptLoopFailed.IsCompleted );
 	}
 
