@@ -32,7 +32,24 @@ on-prem endpoint registered behind the hybrid connection.
    - Windows: `HybridConnectionClientProxy-<version>-win-x64.zip`, which needs nothing else.
    - Linux: `HybridConnectionClientProxy-<version>-linux-x64.tar.gz`, which needs the .NET 10 runtime.
 
-2. **Configure** your proxies in `appsettings.<MachineName>.json` (the computer's name, e.g.
+2. **Set it up** with the [setup script](#setting-up-with-the-script). It signs you in to Azure and lets you choose
+   hybrid connections and local ports. It then makes this machine an app registration and a certificate that can
+   use only those hybrid connections, writes the configuration and installs the service:
+
+   ```powershell
+   # Windows: in PowerShell 7, run as administrator
+   Get-ChildItem "C:\Program Files\HybridConnectionClientProxy" | Unblock-File
+   & "C:\Program Files\HybridConnectionClientProxy\Setup-HybridConnectionClientProxy.ps1"
+   ```
+
+   ```sh
+   # Linux: in PowerShell 7, as the user the service is for; -UseDeviceAuthentication without a browser
+   pwsh ~/.local/lib/hybridconnectionclientproxy/Setup-HybridConnectionClientProxy.ps1 -UseDeviceAuthentication
+   ```
+
+   **Or set it up by hand**, which suits a shared access key, or an identity the script doesn't make:
+
+   a. **Configure** your proxies in `appsettings.<MachineName>.json` (the computer's name, e.g.
    `appsettings.MYLAPTOP.json`) in a configuration folder:
 
    ```json
@@ -44,7 +61,7 @@ on-prem endpoint registered behind the hybrid connection.
    Leave out `SharedAccessKeyName` and `SharedAccessKey` to [sign in with Entra ID](#entra-id-sign-in-instead-of-a-key)
    instead of a key.
 
-3. **Install** it as a service, which starts it and starts it again after a reboot or a fault:
+   b. **Install** it as a service, which starts it and starts it again after a reboot or a fault:
 
    ```powershell
    # Windows: asks for elevation through the UAC prompt
@@ -58,7 +75,7 @@ on-prem endpoint registered behind the hybrid connection.
 
    `install` checks the configuration first and refuses one the service couldn't start with.
 
-4. **Connect** your client to the local port: `localhost:14331` in the example. `status` shows how the service is
+3. **Connect** your client to the local port: `localhost:14331` in the example. `status` shows how the service is
    doing, and `uninstall` removes it ([more](#as-a-service-install-uninstall-status)).
 
 To try it without installing anything, run the program with `--config <folder>` and no command: it runs in the
@@ -70,8 +87,8 @@ Each [release](https://github.com/ACS-Solutions/HybridConnectionClientProxy/rele
 
 | Asset | Contents | Needs |
 |---|---|---|
-| `HybridConnectionClientProxy-<version>-linux-x64.tar.gz` | `HybridConnectionClientProxy` (single file, framework-dependent), `appsettings.json`, `README.md`, `LICENSE.txt` | .NET 10 runtime (`Microsoft.NETCore.App` 10.0.x; on Ubuntu `apt install dotnet-runtime-10.0`) |
-| `HybridConnectionClientProxy-<version>-win-x64.zip` | `HybridConnectionClientProxy.exe` (single file, self-contained), `appsettings.json`, `appsettings.Windows.json`, `README.md`, `LICENSE.txt` | nothing |
+| `HybridConnectionClientProxy-<version>-linux-x64.tar.gz` | `HybridConnectionClientProxy` (single file, framework-dependent), `appsettings.json`, `Setup-HybridConnectionClientProxy.ps1`, `README.md`, `LICENSE.txt` | .NET 10 runtime (`Microsoft.NETCore.App` 10.0.x; on Ubuntu `apt install dotnet-runtime-10.0`) |
+| `HybridConnectionClientProxy-<version>-win-x64.zip` | `HybridConnectionClientProxy.exe` (single file, self-contained), `appsettings.json`, `appsettings.Windows.json`, `Setup-HybridConnectionClientProxy.ps1`, `README.md`, `LICENSE.txt` | nothing |
 | `SHA256SUMS` | SHA-256 of both archives, in `sha256sum` format | |
 
 The archives have no top-level directory; extract them into the directory you want to run from.
@@ -95,6 +112,72 @@ mkdir -p ~/.local/lib/hybridconnectionclientproxy
 tar -xzf "HybridConnectionClientProxy-$VERSION-linux-x64.tar.gz" -C ~/.local/lib/hybridconnectionclientproxy
 ~/.local/lib/hybridconnectionclientproxy/HybridConnectionClientProxy --version
 ```
+
+## Setting up with the script
+
+`Setup-HybridConnectionClientProxy.ps1`, beside the program in each release, sets the proxy up to
+[sign in with a certificate](#a-certificate-on-a-machine-outside-azure) in one interactive run. You sign in as
+yourself, to pass MFA and use roles you've activated in PIM; the service then signs in with the certificate, never
+as you. The script never creates or reads a shared access key.
+
+**What it needs:**
+
+- PowerShell 7.4 or later, and the `Az.Accounts` and `Az.Resources` modules (it offers to install them for you).
+- An account that can register applications in the tenant (any member can, unless the tenant has turned that off;
+  then the Application Developer role), and Owner, User Access Administrator or Role Based Access Control
+  Administrator on the hybrid connections, or above them. It checks the role rights before it creates anything, and
+  stops with the reason if they're missing.
+- On Windows, an elevated session: it makes the certificate in `LocalMachine\My` and installs the service. If
+  Windows blocks the script as downloaded from the internet, [verify the download](#verifying-a-download) and run
+  `Unblock-File` on the folder's files.
+- On Linux, the user the service is for, not root: the service is that user's systemd user unit.
+
+**What it does:**
+
+1. Signs you in (`-UseDeviceAuthentication` for a machine without a browser) and asks which tenants to set up.
+   Tenants already set up on this machine are always included.
+2. Lists each tenant's hybrid connections, in every subscription you can see, with those already set up marked. You
+   choose the ones to use, then a local port (the current one, or the next free one) and a name for each.
+3. Makes a **certificate** for the machine, shared by its apps in every tenant: RSA 2048, valid for a year.
+   - On Windows, in `LocalMachine\My`, with a private key that can't be exported. `install` grants the service
+     account read access to it.
+   - On Linux, `hccp-<thumbprint>.pem` in the configuration folder, holding the certificate and its unencrypted key,
+     mode 0600. On Linux the file's permissions are its only protection.
+4. Finds or creates the machine's **app registration** in each tenant, `Hybrid Connection Client Proxy (<MACHINE>)`,
+   and adds the certificate's public part to it as a credential.
+5. Grants the app **Azure Relay Sender** on each chosen hybrid connection, and on nothing else.
+6. Writes the proxies to `appsettings.<MACHINE>.json`, each with an `EntraId` section of its own. It backs the file
+   up first, as `appsettings.<MACHINE>.json.<date-time>.bak`. Other proxies in the file are kept, including those
+   with a shared access key. Comments in the file aren't kept, though the backup has them.
+7. Runs `install`, which restarts the service with the new configuration.
+
+| Parameter | Meaning |
+|---|---|
+| `-ConfigDir <dir>` | The configuration folder. Default `C:\ProgramData\HybridConnectionClientProxy` on Windows, `~/.config/hybridconnectionclientproxy` on Linux |
+| `-ServiceName <name>` | Passed to `install` as `--name` |
+| `-ServiceAccount <account>` | Windows only: passed to `install` as `--account` |
+| `-UseDeviceAuthentication` | Sign in with a device code |
+| `-Tenant <id or domain>, ...` | The tenants to set up, instead of choosing from a list; with `-Remove`, the tenants to remove the machine from |
+| `-RenewCertificate` | Make a new certificate now |
+| `-Remove` | Remove what the script made (below) |
+| `-SkipInstall` | Write the configuration but don't run `install` |
+| `-ProgramPath <file>` | The program, if it isn't beside the script |
+
+**Running it again** makes Azure and the configuration match what you choose. A hybrid connection you deselect
+loses its proxy and its role assignment; one you add gets them. Run with nothing changed, it changes nothing and
+doesn't restart the service.
+
+- **Switching a proxy from a key:** if a hybrid connection you choose is configured with a shared access key, it
+  offers to switch that proxy to the certificate. It then reminds you that the key's rule can go, but leaves
+  deleting the rule to you.
+- **Renewing the certificate:** it renews a certificate with less than 30 days left, or any time with
+  `-RenewCertificate`, with no gap in service. It adds the new certificate to each app, writes the configuration and
+  restarts the service. Only then does it remove the old certificate from the apps and the machine.
+
+**`-Remove`** shows what it will remove and asks before going ahead. In each tenant it removes the role
+assignments first, so that none is left orphaned, then the app. It then removes those tenants' proxies from the
+configuration, and reinstalls the service, or uninstalls it if no proxies remain. Last, it deletes the certificate
+if no proxy still uses it. Proxies with a shared access key are left alone.
 
 ## Configuration
 
@@ -422,6 +505,8 @@ each of them. Proxies that sign in the same way share one credential and token.
 A proxy with a shared access key can't also have an `EntraId` section of its own.
 
 #### A certificate on a machine outside Azure
+
+The [setup script](#setting-up-with-the-script) does all of this for you. The steps below are the manual route.
 
 A machine that isn't an Azure VM or Arc-enabled has no managed identity. Rather than a shared access key in a file,
 it can sign in as an app registration whose credential is a certificate on the machine. On Windows the private key

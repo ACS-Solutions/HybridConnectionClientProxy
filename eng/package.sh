@@ -2,6 +2,7 @@
 # Publishes and packages the release assets into <output-dir>:
 #   HybridConnectionClientProxy-<version>-linux-x64.tar.gz  framework-dependent single file (needs the .NET 10 runtime)
 #   HybridConnectionClientProxy-<version>-win-x64.zip       self-contained single file
+# each with the setup script (#33) beside the program, which it looks for there
 #   SHA256SUMS                                              sha256sum format, covering both archives
 #
 # Used by .github/workflows/release.yml; run it locally the same way:
@@ -19,6 +20,7 @@ fi
 root="$(cd "$(dirname "$0")/.." && pwd)"
 project="$root/HybridConnectionClientProxy/HybridConnectionClientProxy.csproj"
 name=HybridConnectionClientProxy
+setup=Setup-HybridConnectionClientProxy.ps1
 
 # File timestamps inside the archives come from the commit rather than the build time
 epoch="${SOURCE_DATE_EPOCH:-$(git -C "$root" log -1 --format=%ct)}"
@@ -41,7 +43,7 @@ publish() {
 		-p:DebugType=embedded \
 		-p:ContinuousIntegrationBuild=true \
 		"$@"
-	cp "$root/README.md" "$root/LICENSE.txt" "$work/$rid/"
+	cp "$root/README.md" "$root/LICENSE.txt" "$root/setup/$setup" "$work/$rid/"
 }
 
 # Fail if a publish produces anything other than the expected files (e.g. stray native libraries)
@@ -60,7 +62,7 @@ expect_files() {
 
 # Use the property rather than the --self-contained switch: some SDKs read "--self-contained false" as true
 publish linux-x64 -p:SelfContained=false
-expect_files "$work/linux-x64" "$name" appsettings.json README.md LICENSE.txt
+expect_files "$work/linux-x64" "$name" appsettings.json README.md LICENSE.txt "$setup"
 # A framework-dependent bundle is ~5 MB; a self-contained one is ~75 MB
 if (( $(stat -c %s "$work/linux-x64/$name") > 25000000 )); then
 	echo "linux-x64 binary is unexpectedly large; is it self-contained?" >&2
@@ -92,7 +94,7 @@ publish win-x64 -p:SelfContained=true \
 	-p:RuntimeFrameworkVersion="$runtime_version" \
 	-p:IncludeNativeLibrariesForSelfExtract=true \
 	-p:EnableCompressionInSingleFile=true
-expect_files "$work/win-x64" "$name.exe" appsettings.json appsettings.Windows.json README.md LICENSE.txt
+expect_files "$work/win-x64" "$name.exe" appsettings.json appsettings.Windows.json README.md LICENSE.txt "$setup"
 # Check what was actually bundled, from the runtime pack named in the single file's manifest
 bundled="$(grep -aoE "runtimepack\.Microsoft\.NETCore\.App\.Runtime\.win-x64/[0-9]+\.[0-9]+\.[0-9]+" "$work/win-x64/$name.exe" | sort -u | sed 's|.*/||')"
 if [[ "$bundled" != "$runtime_version" ]]; then
@@ -105,7 +107,7 @@ win_asset="$name-$version-win-x64.zip"
 
 (
 	cd "$work/linux-x64"
-	chmod 0755 "$name"
+	chmod 0755 "$name" "$setup"
 	find . -type f -printf '%P\n' | LC_ALL=C sort \
 		| tar --create --file=- --no-recursion \
 			--mtime="@$epoch" --owner=0 --group=0 --numeric-owner \

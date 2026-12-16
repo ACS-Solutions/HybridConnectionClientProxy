@@ -1,0 +1,46 @@
+# Checks the setup script (#33): PSScriptAnalyzer, and its Pester tests on Linux and Windows.
+# The tests don't sign in to Azure: its cmdlets are stubbed.
+
+name: Setup script
+
+on:
+  push:
+    branches: [ "master" ]
+  pull_request:
+    branches: [ "master" ]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest ]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+    - uses: actions/checkout@v7
+    # Pinned, so that a new release of either can't change the result without a change here
+    - name: Install Pester and PSScriptAnalyzer
+      shell: pwsh
+      run: |
+        Set-PSRepository PSGallery -InstallationPolicy Trusted
+        Install-Module Pester -RequiredVersion 6.3.0 -Scope CurrentUser -Force -SkipPublisherCheck
+        Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Force
+    - name: PSScriptAnalyzer
+      shell: pwsh
+      run: |
+        $findings = Invoke-ScriptAnalyzer -Path setup -Recurse -Settings setup/PSScriptAnalyzerSettings.psd1
+        $findings | Format-Table -AutoSize -Wrap ScriptName, Line, Severity, RuleName, Message | Out-String -Width 240
+        if( $findings ) { throw "PSScriptAnalyzer: $( @( $findings ).Count ) finding(s)" }
+    - name: Pester
+      shell: pwsh
+      run: |
+        Import-Module Pester -RequiredVersion 6.3.0
+        $configuration = New-PesterConfiguration
+        $configuration.Run.Path = 'setup/tests'
+        $configuration.Run.Exit = $true
+        $configuration.Output.Verbosity = 'Detailed'
+        Invoke-Pester -Configuration $configuration
