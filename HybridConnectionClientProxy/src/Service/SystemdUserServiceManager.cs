@@ -22,6 +22,8 @@ internal sealed class SystemdUserServiceManager : IServiceManager
 	{
 		RequireUserManager();
 		var plan = ServicePlan.Create( request );
+		WarnOfOpenKeyFiles( plan.Certificates );
+		CertificateInstallChecks.WarnOfExpiry( plan.Certificates );
 
 		var unitPath = UnitPath( request.Name );
 		var content = RenderUnit( request.Name, plan );
@@ -181,6 +183,27 @@ internal sealed class SystemdUserServiceManager : IServiceManager
 
 	internal static string EscapeSpecifiers( string value )
 		=> value.Replace( "%", "%%" );
+
+	/// <summary>
+	/// A certificate file holds its private key: only its owner should be able to read it.
+	/// </summary>
+	internal static void WarnOfOpenKeyFiles( IEnumerable<SigningCertificate> certificates )
+	{
+		const UnixFileMode Others = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute
+			| UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
+
+		if( OperatingSystem.IsWindows() )
+			return;
+
+		foreach( var path in certificates.Select( certificate => certificate.FilePath ).OfType<string>().Distinct() )
+		{
+			var mode = File.GetUnixFileMode( path );
+			if( ( mode & Others ) != 0 )
+				Console.WriteLine(
+					$"Warning: {path} holds a private key, and users other than its owner can use it. To restrict it: chmod 600 '{path}'"
+				);
+		}
+	}
 
 	private static void RequireUserManager()
 	{
