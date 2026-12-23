@@ -7,6 +7,8 @@ updates:
     directory: /
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     # Three kinds of pull request (#49), so that the merge gate (claude-hosts#78) can
     # merge the routine ones: authentication and identity packages together, all other
     # patch and minor updates together, and each other major version on its own. The
@@ -63,6 +65,8 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     groups:
       github-actions:
         patterns:
