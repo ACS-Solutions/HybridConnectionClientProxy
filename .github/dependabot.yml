@@ -1,4 +1,4 @@
-# Dependabot version updates (#13, claude-hosts#64): weekly, one grouped pull request per ecosystem.
+# Dependabot version updates (#13, claude-hosts#64): weekly, in grouped pull requests.
 # Stable versions only (Dependabot's default). global.json's SDK isn't updated here: .NET major
 # upgrades come from the root session's yearly .NET watcher.
 version: 2
@@ -7,10 +7,35 @@ updates:
     directory: /
     schedule:
       interval: "weekly"
+    # Three kinds of pull request (#49), so that the merge gate (claude-hosts#78) can
+    # merge the routine ones: authentication and identity packages together, all other
+    # patch and minor updates together, and each other major version on its own. The
+    # identity patterns are the gate's own list (r1-never-package). A package joins the
+    # first group it matches; the exclude-patterns say the same again on purpose.
     groups:
+      identity:
+        patterns:
+          - "*Identity*"
+          - "*Jwt*"
+          - "*Msal*"
+          - "*Authentication*"
+          - "*Authorization*"
+          - "*OAuth*"
+          - "*OpenIdConnect*"
       nuget:
         patterns:
           - "*"
+        exclude-patterns:
+          - "*Identity*"
+          - "*Jwt*"
+          - "*Msal*"
+          - "*Authentication*"
+          - "*Authorization*"
+          - "*OAuth*"
+          - "*OpenIdConnect*"
+        update-types:
+          - "minor"
+          - "patch"
     # Packages whose major version follows .NET's stay on the project's .NET
     # major: patch and minor updates only. Moving to a new .NET major is its own
     # ticket, which bumps these and lifts this block (acs-context rulings.md,
