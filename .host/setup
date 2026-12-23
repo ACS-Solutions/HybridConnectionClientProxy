@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# .host/setup <hostname> - the PowerShell modules the setup script's tests and lint need (setup/tests,
+# .github/workflows/setup-script.yml), so that a rebuilt cody has them (#44). Run by claude-hosts' host-setup.
+# Idempotent, unattended, no secrets: a module that is there, whatever its version, is left alone.
+#
+# The versions aren't pinned here, though the workflow pins its own: cody's nightly update moves modules to the
+# latest and removes the old one, so a pin wouldn't last. The workflow's result is the one that counts.
+set -euo pipefail
+[ "${1:?usage: .host/setup <hostname>}" = cody ] || exit 0
+/snap/bin/pwsh -NoProfile -NonInteractive -Command '
+  $ErrorActionPreference = "Stop"
+  foreach ($m in "Pester","PSScriptAnalyzer") {
+    if (-not (Get-Module -ListAvailable -Name $m)) {
+      Install-PSResource -Name $m -Scope CurrentUser -Repository PSGallery -TrustRepository -AcceptLicense -Quiet
+      if (-not (Get-Module -ListAvailable -Name $m)) { throw "$m is still missing after installing it" }
+      "hybridconnectionclientproxy: installed $m"
+    }
+  }'
